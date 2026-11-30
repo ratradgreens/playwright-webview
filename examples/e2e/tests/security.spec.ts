@@ -1,13 +1,17 @@
-// The server's safety rules: env gate, token, client version check.
+// The server's safety rules: env gate, token, client version check, one client, loopback only.
 import { test, expect, webkit } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { launchApp } from './app';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+const require = createRequire(import.meta.url);
+const CLIENT_UA = `Playwright/${require('@playwright/test/package.json').version} (x64; linux) node/22`;
 const bin = process.env.APP_BIN || path.join(root, 'target/debug/wry-minimal');
 
 test('no server without PLAYWRIGHT_WEBVIEW=1', async () => {
@@ -31,14 +35,8 @@ test('endpoint file, wrong token and wrong client version are refused', async ()
     expect(endpoint).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{20,}$/);
     const bad = endpoint.replace(/\/[^/]+$/, '/wrongtoken');
     await expect(webkit.connect(bad, { timeout: 3000 })).rejects.toThrow();
-    const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = http.get(endpoint.replace('ws://', 'http://'), {
-        headers: { 'User-Agent': 'Playwright/1.40.0 (x64; linux) node/20', Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' },
-      });
-      req.on('response', r => { let body = ''; r.on('data', d => (body += d)); r.on('end', () => resolve({ status: r.statusCode!, body })); });
-      req.on('upgrade', () => reject(new Error('upgraded despite old client version')));
-      req.on('error', reject);
-    });
+    expect((await upgrade(bad, CLIENT_UA)).status).toBe(401);
+    const res = await upgrade(endpoint, 'Playwright/1.40.0 (x64; linux) node/20');
     expect(res.status).toBe(428);
     expect(res.body).toContain('1.40');
   } finally {
@@ -47,3 +45,35 @@ test('endpoint file, wrong token and wrong client version are refused', async ()
     fs.rmSync(file, { force: true });
   }
 });
+
+test('a second client gets 409 and the server is not reachable off loopback', async () => {
+  const { browser, app, endpoint } = await launchApp();
+  try {
+    const second = await upgrade(endpoint, CLIENT_UA);
+    expect(second.status).toBe(409);
+    const port = Number(new URL(endpoint).port);
+    const external = Object.values(os.networkInterfaces()).flat().find(i => i && !i.internal && i.family === 'IPv4');
+    test.skip(!external, 'no non-loopback IPv4 interface');
+    const err = await new Promise<string>(resolve => {
+      const s = net.connect({ host: external!.address, port }, () => { s.destroy(); resolve('connected'); });
+      s.on('error', e => resolve((e as NodeJS.ErrnoException).code ?? 'error'));
+      s.setTimeout(2000, () => { s.destroy(); resolve('timeout'); });
+    });
+    expect(err).not.toBe('connected');
+  } finally {
+    await browser.close().catch(() => {});
+    app.kill();
+  }
+});
+
+/** Sends a WebSocket upgrade request and returns the HTTP status when it is refused. */
+function upgrade(endpoint: string, userAgent: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.get(endpoint.replace('ws://', 'http://'), {
+      headers: { 'User-Agent': userAgent, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' },
+    });
+    req.on('response', r => { let body = ''; r.on('data', d => (body += d)); r.on('end', () => resolve({ status: r.statusCode!, body })); });
+    req.on('upgrade', (_res, socket) => { socket.destroy(); reject(new Error('upgrade was accepted')); });
+    req.on('error', reject);
+  });
+}

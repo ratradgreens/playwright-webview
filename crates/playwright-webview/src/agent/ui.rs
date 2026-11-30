@@ -1,10 +1,10 @@
 //! The UI-thread side: the backend trait every platform implements, and the dispatcher that hops
 //! from server threads to the UI thread.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Completion callback. Always invoked on the UI thread.
 pub type Reply<T> = Box<dyn FnOnce(Result<T, String>) + 'static>;
@@ -94,6 +94,13 @@ pub trait Backend {
 
 thread_local! {
     static BACKEND: RefCell<Option<Rc<dyn Backend>>> = const { RefCell::new(None) };
+    /// Time this (server) thread spent waiting for the UI thread and the webview, for overhead timing.
+    static WAITED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Returns and resets the time the current thread spent in [`Ui::call`].
+pub fn take_waited() -> Duration {
+    WAITED.with(|w| w.replace(Duration::ZERO))
 }
 
 /// Installs the backend for this (UI) thread.
@@ -138,6 +145,7 @@ impl Ui {
         f: impl FnOnce(&dyn Backend, Reply<T>) + Send + 'static,
     ) -> Result<T, CallError> {
         let (tx, rx) = mpsc::sync_channel(1);
+        let started = Instant::now();
         self.run(move |b| {
             f(
                 b,
@@ -153,6 +161,7 @@ impl Ui {
             })?,
             None => rx.recv().map_err(|_| CallError::Gone)?,
         };
+        WAITED.with(|w| w.set(w.get() + started.elapsed()));
         r.map_err(CallError::Failed)
     }
 

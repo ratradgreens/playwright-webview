@@ -47,19 +47,28 @@ Backends can also be attached directly: a `webkit2gtk::WebView` implements the s
 
 ## Test side
 
-```ts
-import { test, expect, webkit } from '@playwright/test';
+```sh
+npm i -D playwright-webview @playwright/test@1.65.1
+```
 
-test('click', async () => {
-  const browser = await webkit.connect(endpoint);
-  const page = browser.contexts()[0].pages()[0];
+```ts
+// playwright.config.ts: use: { appExecutable: './target/debug/my-app' }
+import { test, expect } from 'playwright-webview/test';
+
+test('click', async ({ page }) => {
   await page.getByRole('button', { name: 'go' }).click();
   await expect(page.getByRole('button')).toHaveText('clicked');
 });
 ```
 
-`examples/e2e/tests/app.ts` shows how to start the app and read the endpoint. The npm package
-`playwright-webview` will wrap this as `launchApp()` and a test fixture.
+The fixture starts the app with `PLAYWRIGHT_WEBVIEW=1`, reads the endpoint and connects. Outside the
+test runner, `launchApp({ executable })` does the same, and `connect(endpoint)` attaches to an app that
+is already running. Any other Playwright 1.65 client can use `webkit.connect(endpoint)` directly.
+
+Documentation: [getting started](docs/getting-started.md), [install](docs/install.md),
+[Rust](docs/rust.md), [Node](docs/node.md), [test fixture](docs/test-fixture.md),
+[configuration](docs/configuration.md), [security model](docs/security.md),
+[troubleshooting](docs/troubleshooting.md), [how we work](docs/how-we-work.md).
 
 ## What works
 
@@ -88,7 +97,11 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 | Added with automation off | 0 bytes | 0 bytes |
 | In-page script, minified | 40 KB | 30.8 KB |
 | In-page script, gzip | 15 KB | 11.0 KB |
-| Connect to ready | 30 ms | about 30 ms |
+| `attach()` to endpoint ready | 30 ms | 0.24 ms |
+| Agent time per command, p50 (release build) | 1 ms | 0.20 ms |
+| npm package tarball | 100 KB | 13 KB |
+
+Measured on Linux x64 by `scripts/budget.sh` and `scripts/pack-check.sh`; CI fails when a limit is exceeded.
 
 ## Repository
 

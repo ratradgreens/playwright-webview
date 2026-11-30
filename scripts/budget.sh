@@ -2,7 +2,7 @@
 # Measures the size and speed budgets from budgets.json and fails when one is exceeded.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { echo "Usage: scripts/budget.sh [--skip-size]"; echo "Builds release binaries with and without automation, measures the injected script and attach latency."; exit 0; }
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { echo "Usage: scripts/budget.sh [--skip-size]"; echo "Builds release binaries with and without automation, measures the injected script, attach latency and command overhead."; exit 0; }
 cd_root
 b() { node -p "require('./budgets.json').$1"; }
 fail=0
@@ -32,4 +32,7 @@ cargo build -q -p wry-minimal
 lat=$(cd examples/e2e && with_display node ../../scripts/lib/attach-latency.mjs "$(target_dir)/debug/wry-minimal")
 check "attach() to ready" "$(node -p "($lat).attach")" "$(b attachMs)" ms
 log "client connect $(node -p "($lat).connect") ms, first evaluate after app start $(node -p "($lat).firstEvaluate") ms (includes WebKit start-up)"
+bench=$(scripts/bench.sh 200 | tail -1)
+check "command overhead p50" "$(node -p "($bench).overheadP50")" "$(b commandOverheadP50Ms)" ms
+log "command overhead p95 $(node -p "($bench).overheadP95") ms, client round-trip p50 $(node -p "($bench).roundTripP50") ms"
 [[ $fail == 0 ]] || exit 1

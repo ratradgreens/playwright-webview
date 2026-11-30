@@ -44,10 +44,10 @@ pub fn version() -> String {
 mod imp {
     use super::LaunchOptions;
     use gtk::prelude::*;
-    use webkit2gtk::WebViewExt;
     use std::sync::Mutex;
     use std::sync::mpsc;
     use std::time::Duration;
+    use webkit2gtk::WebViewExt;
 
     static ENDPOINT: Mutex<Option<String>> = Mutex::new(None);
 

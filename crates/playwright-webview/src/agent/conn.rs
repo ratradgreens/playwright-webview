@@ -44,6 +44,27 @@ pub fn debug() -> bool {
     *ON.get_or_init(|| std::env::var("PLAYWRIGHT_WEBVIEW_DEBUG").as_deref() == Ok("1"))
 }
 
+/// `PLAYWRIGHT_WEBVIEW_TIMING=1` prints, per command, the total time from receiving the message to
+/// queuing the reply and the part spent waiting for the UI thread and webview. Used by scripts/bench.sh.
+pub fn timing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("PLAYWRIGHT_WEBVIEW_TIMING").as_deref() == Ok("1"))
+}
+
+/// Handles one command and sends its reply, timing it when [`timing`] is on.
+fn run_command(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, received: Instant) {
+    if timing() {
+        super::ui::take_waited();
+    }
+    let reply = handlers::handle(shared, conn, msg);
+    send_reply(conn, msg.id_json(), reply);
+    if timing() {
+        let waited = super::ui::take_waited();
+        let total = received.elapsed();
+        eprintln!("[pwwv] timing {} total_us={} webview_us={}", msg.method, total.as_micros(), waited.as_micros());
+    }
+}
+
 /// One incoming protocol message.
 #[derive(Deserialize)]
 pub struct Incoming {
@@ -208,6 +229,7 @@ pub fn version_mismatch(user_agent: &str) -> Option<String> {
 }
 
 fn dispatch(shared: &Arc<Shared>, conn: &ConnHandle, raw: Vec<u8>) {
+    let received = Instant::now();
     let msg: Incoming = match serde_json::from_slice(&raw) {
         Ok(m) => m,
         Err(e) => {
@@ -235,15 +257,13 @@ fn dispatch(shared: &Arc<Shared>, conn: &ConnHandle, raw: Vec<u8>) {
         _ => {}
     }
     if handlers::is_inline(&msg) {
-        let reply = handlers::handle(shared, conn, &msg);
-        send_reply(conn, msg.id_json(), reply);
+        run_command(shared, conn, &msg, received);
         return;
     }
     let shared = shared.clone();
     let conn = conn.clone();
     let _ = std::thread::Builder::new().name("playwright-webview-cmd".into()).spawn(move || {
-        let reply = handlers::handle(&shared, &conn, &msg);
-        send_reply(&conn, msg.id_json(), reply);
+        run_command(&shared, &conn, &msg, received);
     });
 }
 
