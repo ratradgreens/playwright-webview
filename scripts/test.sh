@@ -12,7 +12,8 @@ if [[ "$what" == all || "$what" == unit ]]; then
   [[ "$what" == unit ]] && exit 0
 fi
 [[ -d node_modules/@playwright/test ]] || npm ci --ignore-scripts
-log "building examples/wry-minimal"
+log "building the npm package and examples/wry-minimal"
+npm run --silent build -w packages/node >/dev/null
 cargo build -p wry-minimal
 export APP_BIN="${APP_BIN:-$(target_dir)/debug/wry-minimal}"
 log "running e2e against $APP_BIN"

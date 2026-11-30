@@ -1,0 +1,19 @@
+playwright-webview
+Copyright (c) playwright-webview contributors
+
+This product includes software adapted from Playwright (https://github.com/microsoft/playwright),
+Copyright (c) Microsoft Corporation, licensed under the Apache License, Version 2.0.
+
+Adapted parts:
+- third_party/playwright/spec/: the Playwright protocol specification (unmodified copy).
+- crates/playwright-webview-protocol/src/generated.rs: types generated from that specification.
+- injected/src/: selector engines, accessibility role and name rules, visibility and actionability
+  checks, and expect matchers, rewritten in a reduced form from Playwright's injected script.
+- crates/playwright-webview/src/agent/main_world.js: the serialized value format from
+  Playwright's utility script.
+
+Each adapted file keeps the Microsoft copyright line and states that it was modified by
+playwright-webview contributors.
+
+Playwright is a trademark of Microsoft Corporation. This project is not affiliated with or endorsed by
+Microsoft or the Playwright team.

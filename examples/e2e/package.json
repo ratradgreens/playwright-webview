@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "playwright-webview": "*"
+    "playwright-webview": "0.1.0"
   }
 }

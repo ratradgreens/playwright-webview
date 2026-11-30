@@ -5,7 +5,22 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Node addon (napi-rs) for the playwright-webview npm package."
+description = "Node addon (napi-rs) for the playwright-webview npm package: a system webview window driven by Playwright."
 
 [lib]
+crate-type = ["cdylib"]
 path = "src/lib.rs"
+
+[dependencies]
+napi = { version = "3", default-features = false, features = ["napi4"] }
+napi-derive = "3"
+# The addon is test tooling and is built in release mode, so the release gate is lifted here.
+playwright-webview = { path = "../playwright-webview", features = ["automation", "allow-release-builds"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+playwright-webview = { path = "../playwright-webview", features = ["automation", "allow-release-builds", "webkitgtk"] }
+gtk = { workspace = true }
+webkit2gtk = { workspace = true }
+
+[build-dependencies]
+napi-build = "2"
