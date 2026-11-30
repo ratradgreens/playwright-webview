@@ -18,3 +18,4 @@ vm/*/
 *.qcow2
 *.iso
 *.img
+.claude/

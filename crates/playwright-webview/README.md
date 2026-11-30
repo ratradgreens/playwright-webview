@@ -15,7 +15,7 @@ the page as if it were a browser Playwright had launched.
 | WKWebView | macOS | Planned |
 | WKWebView | iOS | Planned |
 
-Pinned Playwright version: **1.65.1**. See [docs/compatibility.md](docs/compatibility.md).
+Pinned Playwright version: **1.65.1**. See [Compatibility](docs/compatibility.md).
 
 ## Rust side
 
@@ -77,7 +77,7 @@ fill, press, type, check, select, hover, drag, file inputs), web-first assertion
 auto-retry), `evaluate` and handles, keyboard and mouse, screenshots (PNG), dialogs, console and page
 errors, history, `setContent`, `addInitScript`. Commands that a webview cannot support (new pages,
 contexts, tracing, network interception) return a clear error naming the platform. See
-[docs/platform-support.md](docs/platform-support.md).
+[Platform support](docs/platform-support.md).
 
 ## Security
 
@@ -87,7 +87,8 @@ contexts, tracing, network interception) return a clear error naming the platfor
 - It starts only when `PLAYWRIGHT_WEBVIEW=1` is set.
 - One client at a time; a second connection is refused.
 
-Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+Details: [security model](docs/security.md). Report vulnerabilities as described in
+[SECURITY.md](SECURITY.md).
 
 ## Size and speed
 

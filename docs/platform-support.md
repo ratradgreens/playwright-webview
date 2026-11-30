@@ -1,23 +1,40 @@
 # Platform support
 
-## Linux, WebKitGTK
+Each row is a Playwright feature. "Works" means the end-to-end suite covers it on that webview.
+"Planned" means the phase for that platform has not been done. "Not supported" means the webview has
+no way to do it; the command returns an error that names the platform.
 
-Supported: navigation (`goto`, `reload`, `goBack`, `goForward`, `setContent`), locators and all
-selector engines used by `getBy*`, actions, `expect` matchers, `evaluate` and handles, keyboard,
-mouse, PNG screenshots of the page and of elements, dialogs, console and page error events,
-`addInitScript`, `addStyleTag`, `addScriptTag` (inline content), `setViewportSize`.
+| Feature | WebKitGTK (Linux) | WebView2 (Windows) | WKWebView (macOS) | Android WebView | WKWebView (iOS) |
+| --- | --- | --- | --- | --- | --- |
+| Connect with `webkit.connect` | Works | Planned | Planned | Planned | Planned |
+| `goto`, `reload`, `goBack`, `goForward` | Works | Planned | Planned | Planned | Planned |
+| `setContent`, `content` | Works | Planned | Planned | Planned | Planned |
+| Locators: CSS, text, role, label, test id, XPath, chains, filters | Works | Planned | Planned | Planned | Planned |
+| Actions: click, fill, press, type, check, select, hover, drag | Works | Planned | Planned | Planned | Planned |
+| File inputs (`setInputFiles`) | Works | Planned | Planned | Planned | Planned |
+| `expect` matchers with auto-retry | Works | Planned | Planned | Planned | Planned |
+| `evaluate`, `evaluateHandle`, element handles | Works | Planned | Planned | Planned | Planned |
+| Keyboard and mouse | Works | Planned | Planned | Planned | Planned |
+| Screenshots of page and elements (PNG) | Works | Planned | Planned | Planned | Planned |
+| Screenshots as JPEG | Not yet | Planned | Planned | Planned | Planned |
+| Dialogs (`alert`, `confirm`, `prompt`) | Works | Planned | Planned | Planned | Planned |
+| Console messages and page errors | Works | Planned | Planned | Planned | Planned |
+| `addInitScript` | Works | Planned | Planned | Planned | Planned |
+| `addScriptTag`, `addStyleTag` with inline content | Works | Planned | Planned | Planned | Planned |
+| `addScriptTag`, `addStyleTag` with `url` | Not yet | Planned | Planned | Planned | Planned |
+| `setViewportSize` | Works | Planned | Planned | Planned | Planned |
+| Frames other than the main frame | Not yet | Planned | Planned | Planned | Planned |
+| `newContext`, `newPage` | Not supported | Not supported | Not supported | Not supported | Not supported |
+| Network interception (`route`), HAR | Not supported | Planned | Not supported | Planned | Not supported |
+| Tracing, video | Not yet | Not yet | Not yet | Not yet | Not yet |
 
-Not supported, with a clear error:
+"Not yet" means the webview could support it and it is on the list for a later release.
 
-| Area | Reason |
+## Why some features are not supported
+
+| Feature | Reason |
 | --- | --- |
-| `browser.newContext()`, `context.newPage()` | The app owns its one webview. |
-| Frames other than the main frame | Planned. |
-| Network interception (`route`), HAR | No request interception API on the webview. |
-| Tracing, video | Planned for a later phase. |
-| JPEG screenshots | PNG only for now. |
-| `addScriptTag`/`addStyleTag` with `url` | Use inline content. |
+| `newContext`, `newPage` | The app owns its one webview; the agent does not create windows. |
+| Network interception on WebKitGTK and WKWebView | These webviews have no API to pause and change requests. WebView2 and Android have one. |
 
-## Windows, macOS, Android, iOS
-
-Not yet supported. `attach()` returns `Error::Unsupported` on these platforms.
+On platforms without a backend, `attach()` returns `Error::Unsupported`.
