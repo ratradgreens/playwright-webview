@@ -34,6 +34,8 @@ pub fn type_of(guid: &str) -> Option<&'static str> {
         g if g.starts_with("handle@") => "JSHandle",
         g if g.starts_with("dialog@") => "Dialog",
         g if g.starts_with("console@") => "ConsoleMessage",
+        g if g.starts_with("disposable@") => "Disposable",
+        g if g.starts_with("writable-stream@") => "WritableStream",
         _ => return None,
     })
 }
@@ -61,12 +63,16 @@ pub fn dispose(guid: &str) -> String {
     format!(r#"{{"guid":{},"method":"__dispose__","params":{{}}}}"#, js(guid))
 }
 
+/// A reply. An empty `result` sends no result field, which void methods such as
+/// WritableStream.write need: the client treats any returned object there as an error.
 pub fn result_message(id: &str, result: &str) -> Vec<u8> {
     let mut s = String::with_capacity(result.len() + 24);
     s.push_str(r#"{"id":"#);
     s.push_str(id);
-    s.push_str(r#","result":"#);
-    s.push_str(if result.is_empty() { "{}" } else { result });
+    if !result.is_empty() {
+        s.push_str(r#","result":"#);
+        s.push_str(result);
+    }
     s.push('}');
     s.into_bytes()
 }
@@ -236,7 +242,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&m).unwrap();
         assert_eq!(v["params"]["guid"], BROWSER);
         let r = String::from_utf8(result_message("7", "")).unwrap();
-        assert_eq!(r, r#"{"id":7,"result":{}}"#);
+        assert_eq!(r, r#"{"id":7}"#);
+        assert_eq!(String::from_utf8(result_message("7", "{}")).unwrap(), r#"{"id":7,"result":{}}"#);
         let e =
             ProtoError { name: "TimeoutError", message: "Timeout 5ms exceeded.".into(), details: Some("{}".into()), log: vec!["x".into()] };
         let v: serde_json::Value = serde_json::from_slice(&error_message("3", &e)).unwrap();

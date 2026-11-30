@@ -46,6 +46,8 @@ pub struct Shared {
     pub cv: Condvar,
     pub conn: Mutex<Option<conn::ConnHandle>>,
     pub next_id: AtomicU64,
+    /// Files created by BrowserContext.createTempFiles, by WritableStream guid.
+    pub temp_files: Mutex<std::collections::HashMap<String, std::path::PathBuf>>,
 }
 
 impl Shared {
@@ -156,6 +158,7 @@ pub fn start(
         cv: Condvar::new(),
         conn: Mutex::new(None),
         next_id: AtomicU64::new(1),
+        temp_files: Mutex::new(Default::default()),
     });
     install(shared.clone());
     let endpoint = format!("ws://127.0.0.1:{}/{}", addr.port(), token);

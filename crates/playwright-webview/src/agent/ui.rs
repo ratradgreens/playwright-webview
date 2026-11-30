@@ -86,7 +86,9 @@ pub trait Backend {
     fn viewport(&self) -> (i32, i32);
     fn set_viewport(&self, width: i32, height: i32);
     /// Adds a script that runs at document start in every new document of the main frame.
-    fn add_init_script(&self, source: &str);
+    fn add_init_script(&self, id: u64, source: &str);
+    /// Removes a script added with `add_init_script`. Documents already loaded keep its effects.
+    fn remove_init_script(&self, id: u64);
     /// Answers the open JavaScript dialog.
     fn answer_dialog(&self, accept: bool, prompt_text: Option<String>);
     fn close(&self);

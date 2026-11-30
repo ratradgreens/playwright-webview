@@ -31,6 +31,7 @@ struct WebKit {
     /// merge two click() calls into a double click.
     clock: Cell<u32>,
     focused: Cell<bool>,
+    init_scripts: RefCell<Vec<(u64, UserScript)>>,
 }
 
 impl crate::Attachable for WebView {
@@ -73,6 +74,7 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
             dialog: RefCell::new(None),
             clock: Cell::new(1),
             focused: Cell::new(false),
+            init_scripts: RefCell::new(Vec::new()),
         });
         connect(&b, &ucm);
         ui::set_backend(b);
@@ -201,9 +203,18 @@ impl Backend for WebKit {
         self.webview.set_size_request(width, height);
     }
 
-    fn add_init_script(&self, source: &str) {
+    fn add_init_script(&self, id: u64, source: &str) {
         if let Some(ucm) = self.webview.user_content_manager() {
-            ucm.add_script(&UserScript::new(source, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
+            let script = UserScript::new(source, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]);
+            ucm.add_script(&script);
+            self.init_scripts.borrow_mut().push((id, script));
+        }
+    }
+
+    fn remove_init_script(&self, id: u64) {
+        let mut scripts = self.init_scripts.borrow_mut();
+        if let (Some(i), Some(ucm)) = (scripts.iter().position(|(x, _)| *x == id), self.webview.user_content_manager()) {
+            ucm.remove_script(&scripts.remove(i).1);
         }
     }
 

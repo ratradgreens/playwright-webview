@@ -22,6 +22,7 @@ no way to do it; the command returns an error that names the platform.
 | `addInitScript` | Works | Planned | Planned | Planned | Planned |
 | `addScriptTag`, `addStyleTag` with inline content | Works | Planned | Planned | Planned | Planned |
 | `addScriptTag`, `addStyleTag` with `url` | Not yet | Planned | Planned | Planned | Planned |
+| File inputs with a directory | Not yet | Planned | Planned | Planned | Planned |
 | `setViewportSize` | Works | Planned | Planned | Planned | Planned |
 | Frames other than the main frame | Not yet | Planned | Planned | Planned | Planned |
 | `newContext`, `newPage` | Not supported | Not supported | Not supported | Not supported | Not supported |
@@ -29,6 +30,11 @@ no way to do it; the command returns an error that names the platform.
 | Tracing, video | Not yet | Not yet | Not yet | Not yet | Not yet |
 
 "Not yet" means the webview could support it and it is on the list for a later release.
+
+How some rows work on WebKitGTK:
+
+- Drag: when the source is draggable (`draggable="true"`, a link or an image), the agent sends the HTML5 drag events (`dragstart`, `dragenter`, `dragover`, `drop`, `dragend`) from the page script, because WebKitGTK hands such drags to GTK, which synthesized input cannot finish. Other elements are dragged with mouse events.
+- File inputs: files from the test machine are streamed to the app first, so `setInputFiles(path)` works when the client runs elsewhere.
 
 ## Why some features are not supported
 

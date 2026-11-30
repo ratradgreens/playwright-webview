@@ -13,6 +13,7 @@ use base64::Engine;
 use playwright_webview_protocol as p;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -247,7 +248,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         "setInputFiles" => {
             let v: Value = c.params()?;
             let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
-            t["payloads"] = input_files(&v)?;
+            t["payloads"] = input_files(c.shared, &v)?;
             c.page("setInputFiles", t)?;
             ok()
         }
@@ -264,7 +265,22 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let strict = v["strict"].as_bool();
             let force = v["force"].as_bool().unwrap_or(false);
             let pos = |k: &str| v.get(k).and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
-            let a = action_point(&c, target(v["source"].as_str().unwrap_or(""), strict), pos("sourcePosition"), force, false)?;
+            let trial = v["trial"].as_bool().unwrap_or(false);
+            let source = target(v["source"].as_str().unwrap_or(""), strict);
+            let a = action_point(&c, source.clone(), pos("sourcePosition"), force, trial)?;
+            if c.page("draggable", source.clone())?["draggable"].as_bool() == Some(true) {
+                // WebKitGTK starts a native GTK drag for these, which synthesized input never ends.
+                let dest = target(v["target"].as_str().unwrap_or(""), strict);
+                let b = action_point(&c, dest.clone(), pos("targetPosition"), force, trial)?;
+                if !trial {
+                    c.page("html5Drag", json!({ "source": source, "target": dest, "from": [a.0, a.1], "to": [b.0, b.1] }))?;
+                    settle(&c);
+                }
+                return ok();
+            }
+            if trial {
+                return ok();
+            }
             mouse_move(&c, a.0, a.1, 1);
             mouse_button(&c, true, MouseButton::Left, 1);
             let b = action_point(&c, target(v["target"].as_str().unwrap_or(""), strict), pos("targetPosition"), true, false)?;
@@ -310,7 +326,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let arg = json!({ "value": { "a": [first, arg_value] }, "handles": handles });
             let expr = v["expression"].as_str().unwrap_or("");
             let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
-            let wrapped = if is_fn { format!("(p) => ({expr})(p[0], p[1])") } else { format!("(p) => ({expr})") };
+            let wrapped = if is_fn { format!("(__pwwvP) => ({expr})(__pwwvP[0], __pwwvP[1])") } else { format!("(__pwwvP) => ({expr})") };
             let r = evaluate(&c, &wrapped, Some(true), &arg, None, true);
             let refs: Vec<Value> = ids.iter().map(|id| json!({ "e": id.to_string() })).collect();
             let _ = eval_main(
@@ -630,21 +646,66 @@ fn set_checked(c: &Ctx, t: Value, want: bool, position: Option<(f64, f64)>, forc
     ok()
 }
 
-fn input_files(v: &Value) -> Result<Value, ProtoError> {
+fn input_files(shared: &Shared, v: &Value) -> Result<Value, ProtoError> {
     if let Some(p) = v.get("payloads").and_then(Value::as_array) {
         return Ok(Value::Array(p.clone()));
     }
-    let mut out = Vec::new();
-    for path in v.get("localPaths").and_then(Value::as_array).into_iter().flatten() {
-        let path = path.as_str().unwrap_or("");
-        let bytes = std::fs::read(path).map_err(|e| ProtoError::new(format!("cannot read {path}: {e}")))?;
-        let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
-        out.push(json!({ "name": name, "buffer": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+    if v.get("directoryStream").is_some_and(|d| !d.is_null()) || v.get("localDirectory").is_some_and(|d| !d.is_null()) {
+        return Err(ProtoError::unsupported("Frame", "setInputFiles with a directory"));
     }
-    if v.get("streams").is_some() || v.get("directoryStream").is_some() {
-        return Err(ProtoError::unsupported("Frame", "setInputFiles with streams"));
+    let mut paths: Vec<(std::path::PathBuf, bool)> = Vec::new();
+    for p in v.get("localPaths").and_then(Value::as_array).into_iter().flatten() {
+        paths.push((p.as_str().unwrap_or("").into(), false));
+    }
+    for s in v.get("streams").and_then(Value::as_array).into_iter().flatten() {
+        let guid = s["guid"].as_str().unwrap_or("");
+        let path = shared.temp_files.lock().unwrap().remove(guid).ok_or_else(ProtoError::closed)?;
+        paths.push((path, true));
+    }
+    let mut out = Vec::new();
+    for (path, temp) in paths {
+        let bytes = std::fs::read(&path).map_err(|e| ProtoError::new(format!("cannot read {}: {e}", path.display())))?;
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if temp {
+            let _ = std::fs::remove_file(&path);
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        let mut f =
+            json!({ "name": name, "mimeType": mime_type(&name), "buffer": base64::engine::general_purpose::STANDARD.encode(bytes) });
+        if let Some(ms) = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+            f["lastModifiedMs"] = json!(ms.as_millis() as u64);
+        }
+        out.push(f);
     }
     Ok(Value::Array(out))
+}
+
+/// The MIME type browsers give common file extensions; empty when unknown, as in a browser.
+fn mime_type(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "txt" => "text/plain",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "csv" => "text/csv",
+        "js" | "mjs" => "text/javascript",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "",
+    }
 }
 
 fn expect(c: &Ctx) -> Reply {
@@ -730,17 +791,17 @@ fn evaluate(
     let this = this_handle.map(handle_ref).unwrap_or(Value::Null);
     let call = if is_fn {
         format!(
-            "return await M.run(async (a)=>{{const f=(\n{expression}\n);return typeof f==='function'?await f.apply(null,a):f}},{value},{ids},{this},{by_value});",
+            "return await __pwwvM.run(async (__pwwvA)=>{{const __pwwvF=(\n{expression}\n);return typeof __pwwvF==='function'?await __pwwvF.apply(null,__pwwvA):__pwwvF}},{value},{ids},{this},{by_value});",
             ids = Value::Array(ids)
         )
     } else {
         format!(
-            "return await M.run(async ()=>(0,eval)({expr}),{value},{ids},{this},{by_value});",
+            "return await __pwwvM.run(async ()=>(0,eval)({expr}),{value},{ids},{this},{by_value});",
             expr = model::js(expression),
             ids = Value::Array(ids)
         )
     };
-    let body = format!("const M=globalThis.__pwwvMain||(()=>{{{}\n;return globalThis.__pwwvMain}})();{call}", MAIN_WORLD);
+    let body = format!("const __pwwvM=globalThis.__pwwvMain||(()=>{{{}\n;return globalThis.__pwwvMain}})();{call}", MAIN_WORLD);
     let s = eval_main(c, body)?;
     let v: Value = serde_json::from_str(&s).map_err(|e| ProtoError::new(format!("bad evaluate result: {e}")))?;
     if let Some(err) = v.get("error") {
@@ -828,7 +889,7 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
             let arg = json!({ "value": { "a": [ { "h": 0 }, arg_value ] }, "handles": handles });
             let expr = v["expression"].as_str().unwrap_or("");
             let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
-            let wrapped = if is_fn { format!("(p) => ({expr})(p[0], p[1])") } else { format!("(p) => ({expr})") };
+            let wrapped = if is_fn { format!("(__pwwvP) => ({expr})(__pwwvP[0], __pwwvP[1])") } else { format!("(__pwwvP) => ({expr})") };
             let by_value = m == "evaluateExpression";
             let r = evaluate(&c, &wrapped, Some(true), &arg, None, by_value)?;
             if by_value {
@@ -1050,7 +1111,7 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
             c.shared.ui.run(|b| b.close());
             ok()
         }
-        "addInitScript" => add_init_script(shared, msg),
+        "addInitScript" => add_init_script(shared, conn, msg),
         "bringToFront" | "requestGC" | "updateSubscription" => ok(),
         "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => ok(),
         _ => Err(ProtoError::unsupported("Page", m)),
@@ -1071,11 +1132,66 @@ fn screenshot(c: &Ctx, full: bool, clip: Option<[f64; 4]>) -> Reply {
     Ok(out)
 }
 
-pub fn add_init_script(shared: &Arc<Shared>, msg: &Incoming) -> Reply {
+pub fn add_init_script(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
     let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
     let src = v["source"].as_str().unwrap_or("").to_string();
-    shared.ui.run(move |b| b.add_init_script(&src));
-    Ok(r#"{}"#.into())
+    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    shared.ui.run(move |b| b.add_init_script(id, &src));
+    let guid = format!("disposable@{id}");
+    conn.send(model::create(&msg.guid, "Disposable", &guid, "{}").into_bytes());
+    Ok(format!(r#"{{"disposable":{{"guid":{}}}}}"#, model::js(&guid)))
+}
+
+pub fn dispose_init_script(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
+    if let Some(id) = msg.guid.strip_prefix("disposable@").and_then(|s| s.parse::<u64>().ok()) {
+        shared.ui.run(move |b| b.remove_init_script(id));
+    }
+    conn.send(model::dispose(&msg.guid).into_bytes());
+    ok()
+}
+
+/// BrowserContext.createTempFiles: a remote client uploads local files through one WritableStream
+/// per file before calling setInputFiles with those streams.
+pub fn create_temp_files(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
+    let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+    if v.get("rootDirName").is_some_and(|r| !r.is_null()) {
+        return Err(ProtoError::unsupported("BrowserContext", "createTempFiles for a directory"));
+    }
+    let dir = std::env::temp_dir().join(format!("pwwv-{}-{}", std::process::id(), shared.next_id.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).map_err(|e| ProtoError::new(format!("cannot create {}: {e}", dir.display())))?;
+    let mut streams = Vec::new();
+    for item in v["items"].as_array().into_iter().flatten() {
+        let name = item["name"].as_str().unwrap_or("file");
+        let name = std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let path = dir.join(name);
+        let file = std::fs::File::create(&path).map_err(|e| ProtoError::new(format!("cannot create {}: {e}", path.display())))?;
+        if let Some(ms) = item["lastModifiedMs"].as_f64() {
+            let _ = file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0.0) as u64));
+        }
+        let guid = format!("writable-stream@{}", shared.next_id.fetch_add(1, Ordering::Relaxed));
+        conn.send(model::create(model::CONTEXT, "WritableStream", &guid, "{}").into_bytes());
+        shared.temp_files.lock().unwrap().insert(guid.clone(), path);
+        streams.push(json!({ "guid": guid }));
+    }
+    Ok(json!({ "writableStreams": streams }).to_string())
+}
+
+pub fn writable_stream(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
+    use std::io::Write;
+    let path = shared.temp_files.lock().unwrap().get(&msg.guid).cloned().ok_or_else(ProtoError::closed)?;
+    match m {
+        "write" => {
+            let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(v["binary"].as_str().unwrap_or(""))
+                .map_err(|e| ProtoError::new(format!("bad stream chunk: {e}")))?;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&path).map_err(|e| ProtoError::new(e.to_string()))?;
+            f.write_all(&bytes).map_err(|e| ProtoError::new(e.to_string()))?;
+            Ok(String::new())
+        }
+        "close" => Ok(String::new()),
+        _ => Err(ProtoError::unsupported("WritableStream", m)),
+    }
 }
 
 pub fn dialog(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {

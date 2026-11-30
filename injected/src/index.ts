@@ -295,6 +295,32 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
     return {};
   },
 
+  /** Whether pressing on the element starts an HTML5 drag (a native drag that synthetic input cannot finish). */
+  draggable(a, log) {
+    const el = resolve(a, log);
+    const d = el && el.closest('[draggable]');
+    return { draggable: !!(d ? d.getAttribute('draggable') === 'true' : el && el.closest('a[href],img')) };
+  },
+
+  /** Runs an HTML5 drag from `source` to `target` with DragEvents, the way the browser sequences them. */
+  html5Drag(a, log) {
+    const src = resolve(a.source, log), dst = resolve(a.target, log);
+    if (!src || !dst) throw new Error('Element is not attached to the DOM');
+    const from = src.closest('[draggable=true],a[href],img') || src;
+    const dt = new DataTransfer();
+    const send = (type: string, el: Element, [x, y]: number[]) => {
+      const e = new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer: dt });
+      if (!e.dataTransfer) Object.defineProperty(e, 'dataTransfer', { value: dt });
+      return el.dispatchEvent(e);
+    };
+    if (!send('dragstart', from, a.from)) return {};
+    send('drag', from, a.from);
+    send('dragenter', dst, a.to);
+    if (!send('dragover', dst, a.to)) send('drop', dst, a.to);
+    send('dragend', from, a.to);
+    return {};
+  },
+
   async dispatchEvent(a, log) {
     const el = await poll(a, () => resolve(a, log) || CONT);
     const type: string = a.type;

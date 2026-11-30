@@ -68,7 +68,17 @@ pub type Reply = Result<String, ProtoError>;
 pub fn is_inline(msg: &Incoming) -> bool {
     matches!(
         model::type_of(&msg.guid),
-        Some("Tracing" | "Debugger" | "BrowserType" | "Android" | "Electron" | "APIRequestContext" | "Browser" | "Playwright")
+        Some(
+            "Tracing"
+                | "Debugger"
+                | "BrowserType"
+                | "Android"
+                | "Electron"
+                | "APIRequestContext"
+                | "Browser"
+                | "Playwright"
+                | "WritableStream"
+        )
     )
 }
 
@@ -82,7 +92,8 @@ pub fn handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply 
         "Page" => page::page(shared, conn, msg, m),
         "JSHandle" | "ElementHandle" => page::js_handle(shared, conn, msg, m),
         "BrowserContext" => match m {
-            "addInitScript" => page::add_init_script(shared, msg),
+            "addInitScript" => page::add_init_script(shared, conn, msg),
+            "createTempFiles" => page::create_temp_files(shared, conn, msg),
             "close" => Ok("{}".into()),
             "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => Ok("{}".into()),
             "updateSubscription" | "setWebSocketInterceptionPatterns" => Ok("{}".into()),
@@ -109,6 +120,11 @@ pub fn handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply 
             _ => Err(ProtoError::unsupported(ty, m)),
         },
         "Dialog" => page::dialog(shared, msg, m),
+        "Disposable" => match m {
+            "dispose" => page::dispose_init_script(shared, conn, msg),
+            _ => Err(ProtoError::unsupported(ty, m)),
+        },
+        "WritableStream" => page::writable_stream(shared, msg, m),
         _ => Err(ProtoError::unsupported(ty, m)),
     }
 }
