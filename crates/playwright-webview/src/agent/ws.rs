@@ -56,10 +56,8 @@ fn read_message_with<R: Read>(r: &mut R, acc: &mut Option<(u8, Vec<u8>)>) -> io:
             }
             _ => return Err(bad("unknown opcode")),
         }
-        if fin {
-            if let Some((op, buf)) = acc.take() {
-                return Ok(if op == 0x1 { Message::Text(buf) } else { Message::Binary(buf) });
-            }
+        if fin && let Some((op, buf)) = acc.take() {
+            return Ok(if op == 0x1 { Message::Text(buf) } else { Message::Binary(buf) });
         }
     }
 }
@@ -197,7 +195,13 @@ mod tests {
         for n in [0usize, 125, 126, 65535, 65536] {
             let mut out = Vec::new();
             write_frame(&mut out, 1, &vec![b'a'; n]).unwrap();
-            let hl = if n < 126 { 2 } else if n <= 65535 { 4 } else { 10 };
+            let hl = if n < 126 {
+                2
+            } else if n <= 65535 {
+                4
+            } else {
+                10
+            };
             assert_eq!(out.len(), n + hl);
             assert_eq!(out[0], 0x81);
         }

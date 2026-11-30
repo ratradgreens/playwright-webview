@@ -46,8 +46,7 @@ mod tests {
 
     #[test]
     fn click_params_parse() {
-        let p: FrameClickParams =
-            serde_json::from_str(r#"{"selector":"internal:role=button","strict":true}"#).unwrap();
+        let p: FrameClickParams = serde_json::from_str(r#"{"selector":"internal:role=button","strict":true}"#).unwrap();
         assert_eq!(p.selector, "internal:role=button");
         assert_eq!(p.strict, Some(true));
     }

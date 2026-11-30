@@ -27,25 +27,341 @@ pub struct InterfaceInfo {
 pub const INTERFACES: &[InterfaceInfo] = &[
     InterfaceInfo { name: "Root", extends: None, commands: &["initialize"], events: &[] },
     InterfaceInfo { name: "Playwright", extends: None, commands: &["newRequest"], events: &[] },
-    InterfaceInfo { name: "BrowserType", extends: None, commands: &["launch", "launchPersistentContext", "connectOverCDP", "connectToWorker"], events: &[] },
-    InterfaceInfo { name: "Browser", extends: None, commands: &["startServer", "stopServer", "close", "killForTests", "defaultUserAgentForTest", "newContext", "newContextForReuse", "disconnectFromReusedContext", "newBrowserCDPSession", "startTracing", "stopTracing"], events: &["context", "close"] },
-    InterfaceInfo { name: "BrowserContext", extends: None, commands: &["addCookies", "addInitScript", "clearCookies", "clearPermissions", "close", "cookies", "exposeBinding", "grantPermissions", "newPage", "registerSelectorEngine", "setTestIdAttributeName", "setExtraHTTPHeaders", "setGeolocation", "setHTTPCredentials", "setNetworkInterceptionPatterns", "setWebSocketInterceptionPatterns", "setOffline", "storageState", "setStorageState", "pause", "showRecorder", "startRecording", "stopRecording", "exposeConsoleApi", "newCDPSession", "createTempFiles", "updateSubscription", "clockFastForward", "clockInstall", "clockPauseAt", "clockResume", "clockRunFor", "clockSetFixedTime", "clockSetSystemTime", "credentialsInstall", "credentialsCreate", "credentialsGet", "credentialsDelete"], events: &["bindingCall", "console", "close", "dialog", "dialogClosed", "page", "pageError", "route", "webSocketRoute", "serviceWorker", "request", "requestFailed", "requestFinished", "response", "recorderEvent"] },
-    InterfaceInfo { name: "Page", extends: None, commands: &["addInitScript", "close", "runBeforeUnload", "clearConsoleMessages", "consoleMessages", "emulateMedia", "exposeBinding", "goBack", "goForward", "requestGC", "registerLocatorHandler", "resolveLocatorHandlerNoReply", "unregisterLocatorHandler", "reload", "expectScreenshot", "screenshot", "setExtraHTTPHeaders", "setNetworkInterceptionPatterns", "setWebSocketInterceptionPatterns", "setViewportSize", "keyboardDown", "keyboardUp", "keyboardInsertText", "keyboardType", "keyboardPress", "mouseMove", "mouseDown", "mouseUp", "mouseClick", "mouseWheel", "touchscreenTap", "clearPageErrors", "pageErrors", "pdf", "requests", "startJSCoverage", "stopJSCoverage", "startCSSCoverage", "stopCSSCoverage", "bringToFront", "pickLocator", "cancelPickLocator", "hideHighlight", "screencastShowOverlay", "screencastRemoveOverlay", "screencastChapter", "screencastSetOverlayVisible", "screencastShowActions", "screencastHideActions", "screencastStart", "screencastFrameAck", "screencastStop", "updateSubscription", "setDockTile", "webStorageItems", "webStorageGetItem", "webStorageSetItem", "webStorageRemoveItem", "webStorageClear"], events: &["bindingCall", "close", "crash", "download", "viewportSizeChanged", "fileChooser", "frameAttached", "frameDetached", "locatorHandlerTriggered", "route", "screencastFrame", "webSocketRoute", "webSocket", "worker"] },
-    InterfaceInfo { name: "Frame", extends: None, commands: &["evalOnSelector", "evalOnSelectorAll", "addScriptTag", "addStyleTag", "ariaSnapshot", "ariaSnapshotJSON", "blur", "check", "click", "content", "dragAndDrop", "drop", "dblclick", "dispatchEvent", "evaluateExpression", "evaluateExpressionHandle", "fill", "focus", "frameElement", "resolveSelector", "highlight", "hideHighlight", "getAttribute", "goto", "hover", "innerHTML", "innerText", "inputValue", "isChecked", "isDisabled", "isEnabled", "isHidden", "isVisible", "isEditable", "press", "querySelector", "querySelectorAll", "queryCount", "selectOption", "setContent", "setInputFiles", "tap", "textContent", "title", "type", "uncheck", "waitForTimeout", "waitForFunction", "waitForSelector", "expect", "webmcpTools", "webmcpCallTool"], events: &["loadstate", "navigated"] },
-    InterfaceInfo { name: "JSHandle", extends: None, commands: &["dispose", "evaluateExpression", "evaluateExpressionHandle", "getPropertyList", "getProperty", "jsonValue"], events: &["previewUpdated"] },
-    InterfaceInfo { name: "ElementHandle", extends: Some("JSHandle"), commands: &["evalOnSelector", "evalOnSelectorAll", "boundingBox", "check", "click", "contentFrame", "dblclick", "dispatchEvent", "fill", "focus", "getAttribute", "hover", "innerHTML", "innerText", "inputValue", "isChecked", "isDisabled", "isEditable", "isEnabled", "isHidden", "isVisible", "ownerFrame", "press", "querySelector", "querySelectorAll", "screenshot", "scrollIntoViewIfNeeded", "selectOption", "selectText", "setInputFiles", "tap", "textContent", "type", "uncheck", "waitForElementState", "waitForSelector"], events: &[] },
+    InterfaceInfo {
+        name: "BrowserType",
+        extends: None,
+        commands: &["launch", "launchPersistentContext", "connectOverCDP", "connectToWorker"],
+        events: &[],
+    },
+    InterfaceInfo {
+        name: "Browser",
+        extends: None,
+        commands: &[
+            "startServer",
+            "stopServer",
+            "close",
+            "killForTests",
+            "defaultUserAgentForTest",
+            "newContext",
+            "newContextForReuse",
+            "disconnectFromReusedContext",
+            "newBrowserCDPSession",
+            "startTracing",
+            "stopTracing",
+        ],
+        events: &["context", "close"],
+    },
+    InterfaceInfo {
+        name: "BrowserContext",
+        extends: None,
+        commands: &[
+            "addCookies",
+            "addInitScript",
+            "clearCookies",
+            "clearPermissions",
+            "close",
+            "cookies",
+            "exposeBinding",
+            "grantPermissions",
+            "newPage",
+            "registerSelectorEngine",
+            "setTestIdAttributeName",
+            "setExtraHTTPHeaders",
+            "setGeolocation",
+            "setHTTPCredentials",
+            "setNetworkInterceptionPatterns",
+            "setWebSocketInterceptionPatterns",
+            "setOffline",
+            "storageState",
+            "setStorageState",
+            "pause",
+            "showRecorder",
+            "startRecording",
+            "stopRecording",
+            "exposeConsoleApi",
+            "newCDPSession",
+            "createTempFiles",
+            "updateSubscription",
+            "clockFastForward",
+            "clockInstall",
+            "clockPauseAt",
+            "clockResume",
+            "clockRunFor",
+            "clockSetFixedTime",
+            "clockSetSystemTime",
+            "credentialsInstall",
+            "credentialsCreate",
+            "credentialsGet",
+            "credentialsDelete",
+        ],
+        events: &[
+            "bindingCall",
+            "console",
+            "close",
+            "dialog",
+            "dialogClosed",
+            "page",
+            "pageError",
+            "route",
+            "webSocketRoute",
+            "serviceWorker",
+            "request",
+            "requestFailed",
+            "requestFinished",
+            "response",
+            "recorderEvent",
+        ],
+    },
+    InterfaceInfo {
+        name: "Page",
+        extends: None,
+        commands: &[
+            "addInitScript",
+            "close",
+            "runBeforeUnload",
+            "clearConsoleMessages",
+            "consoleMessages",
+            "emulateMedia",
+            "exposeBinding",
+            "goBack",
+            "goForward",
+            "requestGC",
+            "registerLocatorHandler",
+            "resolveLocatorHandlerNoReply",
+            "unregisterLocatorHandler",
+            "reload",
+            "expectScreenshot",
+            "screenshot",
+            "setExtraHTTPHeaders",
+            "setNetworkInterceptionPatterns",
+            "setWebSocketInterceptionPatterns",
+            "setViewportSize",
+            "keyboardDown",
+            "keyboardUp",
+            "keyboardInsertText",
+            "keyboardType",
+            "keyboardPress",
+            "mouseMove",
+            "mouseDown",
+            "mouseUp",
+            "mouseClick",
+            "mouseWheel",
+            "touchscreenTap",
+            "clearPageErrors",
+            "pageErrors",
+            "pdf",
+            "requests",
+            "startJSCoverage",
+            "stopJSCoverage",
+            "startCSSCoverage",
+            "stopCSSCoverage",
+            "bringToFront",
+            "pickLocator",
+            "cancelPickLocator",
+            "hideHighlight",
+            "screencastShowOverlay",
+            "screencastRemoveOverlay",
+            "screencastChapter",
+            "screencastSetOverlayVisible",
+            "screencastShowActions",
+            "screencastHideActions",
+            "screencastStart",
+            "screencastFrameAck",
+            "screencastStop",
+            "updateSubscription",
+            "setDockTile",
+            "webStorageItems",
+            "webStorageGetItem",
+            "webStorageSetItem",
+            "webStorageRemoveItem",
+            "webStorageClear",
+        ],
+        events: &[
+            "bindingCall",
+            "close",
+            "crash",
+            "download",
+            "viewportSizeChanged",
+            "fileChooser",
+            "frameAttached",
+            "frameDetached",
+            "locatorHandlerTriggered",
+            "route",
+            "screencastFrame",
+            "webSocketRoute",
+            "webSocket",
+            "worker",
+        ],
+    },
+    InterfaceInfo {
+        name: "Frame",
+        extends: None,
+        commands: &[
+            "evalOnSelector",
+            "evalOnSelectorAll",
+            "addScriptTag",
+            "addStyleTag",
+            "ariaSnapshot",
+            "ariaSnapshotJSON",
+            "blur",
+            "check",
+            "click",
+            "content",
+            "dragAndDrop",
+            "drop",
+            "dblclick",
+            "dispatchEvent",
+            "evaluateExpression",
+            "evaluateExpressionHandle",
+            "fill",
+            "focus",
+            "frameElement",
+            "resolveSelector",
+            "highlight",
+            "hideHighlight",
+            "getAttribute",
+            "goto",
+            "hover",
+            "innerHTML",
+            "innerText",
+            "inputValue",
+            "isChecked",
+            "isDisabled",
+            "isEnabled",
+            "isHidden",
+            "isVisible",
+            "isEditable",
+            "press",
+            "querySelector",
+            "querySelectorAll",
+            "queryCount",
+            "selectOption",
+            "setContent",
+            "setInputFiles",
+            "tap",
+            "textContent",
+            "title",
+            "type",
+            "uncheck",
+            "waitForTimeout",
+            "waitForFunction",
+            "waitForSelector",
+            "expect",
+            "webmcpTools",
+            "webmcpCallTool",
+        ],
+        events: &["loadstate", "navigated"],
+    },
+    InterfaceInfo {
+        name: "JSHandle",
+        extends: None,
+        commands: &["dispose", "evaluateExpression", "evaluateExpressionHandle", "getPropertyList", "getProperty", "jsonValue"],
+        events: &["previewUpdated"],
+    },
+    InterfaceInfo {
+        name: "ElementHandle",
+        extends: Some("JSHandle"),
+        commands: &[
+            "evalOnSelector",
+            "evalOnSelectorAll",
+            "boundingBox",
+            "check",
+            "click",
+            "contentFrame",
+            "dblclick",
+            "dispatchEvent",
+            "fill",
+            "focus",
+            "getAttribute",
+            "hover",
+            "innerHTML",
+            "innerText",
+            "inputValue",
+            "isChecked",
+            "isDisabled",
+            "isEditable",
+            "isEnabled",
+            "isHidden",
+            "isVisible",
+            "ownerFrame",
+            "press",
+            "querySelector",
+            "querySelectorAll",
+            "screenshot",
+            "scrollIntoViewIfNeeded",
+            "selectOption",
+            "selectText",
+            "setInputFiles",
+            "tap",
+            "textContent",
+            "type",
+            "uncheck",
+            "waitForElementState",
+            "waitForSelector",
+        ],
+        events: &[],
+    },
     InterfaceInfo { name: "Request", extends: None, commands: &["response", "rawRequestHeaders"], events: &[] },
-    InterfaceInfo { name: "Response", extends: None, commands: &["body", "securityDetails", "serverAddr", "rawResponseHeaders", "httpVersion", "sizes"], events: &[] },
+    InterfaceInfo {
+        name: "Response",
+        extends: None,
+        commands: &["body", "securityDetails", "serverAddr", "rawResponseHeaders", "httpVersion", "sizes"],
+        events: &[],
+    },
     InterfaceInfo { name: "Route", extends: None, commands: &["redirectNavigationRequest", "abort", "continue", "fulfill"], events: &[] },
     InterfaceInfo { name: "Dialog", extends: None, commands: &["accept", "dismiss"], events: &[] },
-    InterfaceInfo { name: "Tracing", extends: None, commands: &["tracingStart", "tracingStartChunk", "tracingGroup", "tracingGroupEnd", "tracingStopChunk", "tracingStop", "harStart", "harExport"], events: &[] },
-    InterfaceInfo { name: "APIRequestContext", extends: None, commands: &["fetch", "fetchResponseBody", "fetchLog", "addCookies", "clearCookies", "cookies", "storageState", "disposeAPIResponse", "dispose"], events: &[] },
-    InterfaceInfo { name: "Debugger", extends: None, commands: &["requestPause", "resume", "next", "runTo", "enable"], events: &["pausedStateChanged", "apiCallsUpdated"] },
-    InterfaceInfo { name: "Artifact", extends: None, commands: &["pathAfterFinished", "saveAs", "saveAsStream", "failure", "stream", "cancel", "delete"], events: &[] },
+    InterfaceInfo {
+        name: "Tracing",
+        extends: None,
+        commands: &[
+            "tracingStart",
+            "tracingStartChunk",
+            "tracingGroup",
+            "tracingGroupEnd",
+            "tracingStopChunk",
+            "tracingStop",
+            "harStart",
+            "harExport",
+        ],
+        events: &[],
+    },
+    InterfaceInfo {
+        name: "APIRequestContext",
+        extends: None,
+        commands: &[
+            "fetch",
+            "fetchResponseBody",
+            "fetchLog",
+            "addCookies",
+            "clearCookies",
+            "cookies",
+            "storageState",
+            "disposeAPIResponse",
+            "dispose",
+        ],
+        events: &[],
+    },
+    InterfaceInfo {
+        name: "Debugger",
+        extends: None,
+        commands: &["requestPause", "resume", "next", "runTo", "enable"],
+        events: &["pausedStateChanged", "apiCallsUpdated"],
+    },
+    InterfaceInfo {
+        name: "Artifact",
+        extends: None,
+        commands: &["pathAfterFinished", "saveAs", "saveAsStream", "failure", "stream", "cancel", "delete"],
+        events: &[],
+    },
     InterfaceInfo { name: "BindingCall", extends: None, commands: &["reject", "resolve"], events: &[] },
     InterfaceInfo { name: "Android", extends: None, commands: &["devices"], events: &[] },
     InterfaceInfo { name: "Electron", extends: None, commands: &["launch"], events: &[] },
-    InterfaceInfo { name: "Worker", extends: None, commands: &["disconnect", "evaluateExpression", "evaluateExpressionHandle", "updateSubscription"], events: &["console", "close"] },
+    InterfaceInfo {
+        name: "Worker",
+        extends: None,
+        commands: &["disconnect", "evaluateExpression", "evaluateExpressionHandle", "updateSubscription"],
+        events: &["console", "close"],
+    },
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -74,8 +390,7 @@ pub struct APIRequestContextAddCookiesParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct APIRequestContextAddCookiesResult {
-}
+pub struct APIRequestContextAddCookiesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,8 +417,7 @@ pub struct APIRequestContextClearCookiesParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct APIRequestContextClearCookiesResult {
-}
+pub struct APIRequestContextClearCookiesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,8 +441,7 @@ pub struct APIRequestContextDisposeAPIResponseParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct APIRequestContextDisposeAPIResponseResult {
-}
+pub struct APIRequestContextDisposeAPIResponseResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,8 +452,7 @@ pub struct APIRequestContextDisposeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct APIRequestContextDisposeResult {
-}
+pub struct APIRequestContextDisposeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -248,28 +560,23 @@ pub struct APIResponse {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactCancelParams {
-}
+pub struct ArtifactCancelParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactCancelResult {
-}
+pub struct ArtifactCancelResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactDeleteParams {
-}
+pub struct ArtifactDeleteParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactDeleteResult {
-}
+pub struct ArtifactDeleteResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactFailureParams {
-}
+pub struct ArtifactFailureParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -286,8 +593,7 @@ pub struct ArtifactInitializer {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactPathAfterFinishedParams {
-}
+pub struct ArtifactPathAfterFinishedParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,13 +610,11 @@ pub struct ArtifactSaveAsParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactSaveAsResult {
-}
+pub struct ArtifactSaveAsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactSaveAsStreamParams {
-}
+pub struct ArtifactSaveAsStreamParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -320,8 +624,7 @@ pub struct ArtifactSaveAsStreamResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactStreamParams {
-}
+pub struct ArtifactStreamParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -346,8 +649,7 @@ pub struct BindingCallRejectParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BindingCallRejectResult {
-}
+pub struct BindingCallRejectResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -358,13 +660,11 @@ pub struct BindingCallResolveParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BindingCallResolveResult {
-}
+pub struct BindingCallResolveResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserCloseEvent {
-}
+pub struct BrowserCloseEvent {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,8 +675,7 @@ pub struct BrowserCloseParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserCloseResult {
-}
+pub struct BrowserCloseResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -387,8 +686,7 @@ pub struct BrowserContextAddCookiesParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextAddCookiesResult {
-}
+pub struct BrowserContextAddCookiesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -434,18 +732,15 @@ pub struct BrowserContextClearCookiesParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClearCookiesResult {
-}
+pub struct BrowserContextClearCookiesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClearPermissionsParams {
-}
+pub struct BrowserContextClearPermissionsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClearPermissionsResult {
-}
+pub struct BrowserContextClearPermissionsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -458,8 +753,7 @@ pub struct BrowserContextClockFastForwardParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockFastForwardResult {
-}
+pub struct BrowserContextClockFastForwardResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -472,8 +766,7 @@ pub struct BrowserContextClockInstallParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockInstallResult {
-}
+pub struct BrowserContextClockInstallResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -486,18 +779,15 @@ pub struct BrowserContextClockPauseAtParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockPauseAtResult {
-}
+pub struct BrowserContextClockPauseAtResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockResumeParams {
-}
+pub struct BrowserContextClockResumeParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockResumeResult {
-}
+pub struct BrowserContextClockResumeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -510,8 +800,7 @@ pub struct BrowserContextClockRunForParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockRunForResult {
-}
+pub struct BrowserContextClockRunForResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -524,8 +813,7 @@ pub struct BrowserContextClockSetFixedTimeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockSetFixedTimeResult {
-}
+pub struct BrowserContextClockSetFixedTimeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -538,13 +826,11 @@ pub struct BrowserContextClockSetSystemTimeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextClockSetSystemTimeResult {
-}
+pub struct BrowserContextClockSetSystemTimeResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextCloseEvent {
-}
+pub struct BrowserContextCloseEvent {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -555,8 +841,7 @@ pub struct BrowserContextCloseParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextCloseResult {
-}
+pub struct BrowserContextCloseResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -651,8 +936,7 @@ pub struct BrowserContextCredentialsDeleteParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextCredentialsDeleteResult {
-}
+pub struct BrowserContextCredentialsDeleteResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -671,13 +955,11 @@ pub struct BrowserContextCredentialsGetResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextCredentialsInstallParams {
-}
+pub struct BrowserContextCredentialsInstallParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextCredentialsInstallResult {
-}
+pub struct BrowserContextCredentialsInstallResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -714,13 +996,11 @@ pub struct BrowserContextExposeBindingResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextExposeConsoleApiParams {
-}
+pub struct BrowserContextExposeConsoleApiParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextExposeConsoleApiResult {
-}
+pub struct BrowserContextExposeConsoleApiResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -733,8 +1013,7 @@ pub struct BrowserContextGrantPermissionsParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextGrantPermissionsResult {
-}
+pub struct BrowserContextGrantPermissionsResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -908,8 +1187,7 @@ pub struct BrowserContextNewCDPSessionResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextNewPageParams {
-}
+pub struct BrowserContextNewPageParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -941,13 +1219,11 @@ pub struct BrowserContextPageEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextPauseParams {
-}
+pub struct BrowserContextPauseParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextPauseResult {
-}
+pub struct BrowserContextPauseResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -967,8 +1243,7 @@ pub struct BrowserContextRegisterSelectorEngineParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextRegisterSelectorEngineResult {
-}
+pub struct BrowserContextRegisterSelectorEngineResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1029,8 +1304,7 @@ pub struct BrowserContextSetExtraHTTPHeadersParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetExtraHTTPHeadersResult {
-}
+pub struct BrowserContextSetExtraHTTPHeadersResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1052,8 +1326,7 @@ pub struct BrowserContextSetGeolocationParamsGeolocation {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetGeolocationResult {
-}
+pub struct BrowserContextSetGeolocationResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1064,8 +1337,7 @@ pub struct BrowserContextSetHTTPCredentialsParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetHTTPCredentialsResult {
-}
+pub struct BrowserContextSetHTTPCredentialsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1089,8 +1361,7 @@ pub struct BrowserContextSetNetworkInterceptionPatternsParamsPatternsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetNetworkInterceptionPatternsResult {
-}
+pub struct BrowserContextSetNetworkInterceptionPatternsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1101,8 +1372,7 @@ pub struct BrowserContextSetOfflineParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetOfflineResult {
-}
+pub struct BrowserContextSetOfflineResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1124,8 +1394,7 @@ pub struct BrowserContextSetStorageStateParamsStorageState {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetStorageStateResult {
-}
+pub struct BrowserContextSetStorageStateResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1136,8 +1405,7 @@ pub struct BrowserContextSetTestIdAttributeNameParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetTestIdAttributeNameResult {
-}
+pub struct BrowserContextSetTestIdAttributeNameResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1161,8 +1429,7 @@ pub struct BrowserContextSetWebSocketInterceptionPatternsParamsPatternsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextSetWebSocketInterceptionPatternsResult {
-}
+pub struct BrowserContextSetWebSocketInterceptionPatternsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1193,8 +1460,7 @@ pub struct BrowserContextShowRecorderParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextShowRecorderResult {
-}
+pub struct BrowserContextShowRecorderResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1205,18 +1471,15 @@ pub struct BrowserContextStartRecordingParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextStartRecordingResult {
-}
+pub struct BrowserContextStartRecordingResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextStopRecordingParams {
-}
+pub struct BrowserContextStopRecordingParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextStopRecordingResult {
-}
+pub struct BrowserContextStopRecordingResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1249,8 +1512,7 @@ pub struct BrowserContextUpdateSubscriptionParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserContextUpdateSubscriptionResult {
-}
+pub struct BrowserContextUpdateSubscriptionResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1260,8 +1522,7 @@ pub struct BrowserContextWebSocketRouteEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserDefaultUserAgentForTestParams {
-}
+pub struct BrowserDefaultUserAgentForTestParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1278,8 +1539,7 @@ pub struct BrowserDisconnectFromReusedContextParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserDisconnectFromReusedContextResult {
-}
+pub struct BrowserDisconnectFromReusedContextResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1291,18 +1551,15 @@ pub struct BrowserInitializer {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserKillForTestsParams {
-}
+pub struct BrowserKillForTestsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserKillForTestsResult {
-}
+pub struct BrowserKillForTestsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserNewBrowserCDPSessionParams {
-}
+pub struct BrowserNewBrowserCDPSessionParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1722,23 +1979,19 @@ pub struct BrowserStartTracingParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserStartTracingResult {
-}
+pub struct BrowserStartTracingResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserStopServerParams {
-}
+pub struct BrowserStopServerParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserStopServerResult {
-}
+pub struct BrowserStopServerResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BrowserStopTracingParams {
-}
+pub struct BrowserStopTracingParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2101,23 +2354,19 @@ pub struct DebuggerApiCallsUpdatedEventApiCallsItemLocation {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerEnableParams {
-}
+pub struct DebuggerEnableParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerEnableResult {
-}
+pub struct DebuggerEnableResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerNextParams {
-}
+pub struct DebuggerNextParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerNextResult {
-}
+pub struct DebuggerNextResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2147,23 +2396,19 @@ pub struct DebuggerPausedStateChangedEventPausedDetailsLocation {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerRequestPauseParams {
-}
+pub struct DebuggerRequestPauseParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerRequestPauseResult {
-}
+pub struct DebuggerRequestPauseResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerResumeParams {
-}
+pub struct DebuggerResumeParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerResumeResult {
-}
+pub struct DebuggerResumeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2185,8 +2430,7 @@ pub struct DebuggerRunToParamsLocation {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DebuggerRunToResult {
-}
+pub struct DebuggerRunToResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2197,18 +2441,15 @@ pub struct DialogAcceptParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DialogAcceptResult {
-}
+pub struct DialogAcceptResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DialogDismissParams {
-}
+pub struct DialogDismissParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DialogDismissResult {
-}
+pub struct DialogDismissResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2334,8 +2575,7 @@ pub struct ElectronLaunchResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleBoundingBoxParams {
-}
+pub struct ElementHandleBoundingBoxParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2359,8 +2599,7 @@ pub struct ElementHandleCheckParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleCheckResult {
-}
+pub struct ElementHandleCheckResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2389,13 +2628,11 @@ pub struct ElementHandleClickParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleClickResult {
-}
+pub struct ElementHandleClickResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleContentFrameParams {
-}
+pub struct ElementHandleContentFrameParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2427,8 +2664,7 @@ pub struct ElementHandleDblclickParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleDblclickResult {
-}
+pub struct ElementHandleDblclickResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2441,8 +2677,7 @@ pub struct ElementHandleDispatchEventParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleDispatchEventResult {
-}
+pub struct ElementHandleDispatchEventResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2495,18 +2730,15 @@ pub struct ElementHandleFillParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleFillResult {
-}
+pub struct ElementHandleFillResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleFocusParams {
-}
+pub struct ElementHandleFocusParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleFocusResult {
-}
+pub struct ElementHandleFocusResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2539,13 +2771,11 @@ pub struct ElementHandleHoverParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleHoverResult {
-}
+pub struct ElementHandleHoverResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleInnerHTMLParams {
-}
+pub struct ElementHandleInnerHTMLParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2555,8 +2785,7 @@ pub struct ElementHandleInnerHTMLResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleInnerTextParams {
-}
+pub struct ElementHandleInnerTextParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2566,8 +2795,7 @@ pub struct ElementHandleInnerTextResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleInputValueParams {
-}
+pub struct ElementHandleInputValueParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2577,8 +2805,7 @@ pub struct ElementHandleInputValueResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsCheckedParams {
-}
+pub struct ElementHandleIsCheckedParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2588,8 +2815,7 @@ pub struct ElementHandleIsCheckedResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsDisabledParams {
-}
+pub struct ElementHandleIsDisabledParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2599,8 +2825,7 @@ pub struct ElementHandleIsDisabledResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsEditableParams {
-}
+pub struct ElementHandleIsEditableParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2610,8 +2835,7 @@ pub struct ElementHandleIsEditableResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsEnabledParams {
-}
+pub struct ElementHandleIsEnabledParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2621,8 +2845,7 @@ pub struct ElementHandleIsEnabledResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsHiddenParams {
-}
+pub struct ElementHandleIsHiddenParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2632,8 +2855,7 @@ pub struct ElementHandleIsHiddenResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleIsVisibleParams {
-}
+pub struct ElementHandleIsVisibleParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2643,8 +2865,7 @@ pub struct ElementHandleIsVisibleResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleOwnerFrameParams {
-}
+pub struct ElementHandleOwnerFrameParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2666,8 +2887,7 @@ pub struct ElementHandlePressParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandlePressResult {
-}
+pub struct ElementHandlePressResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2738,13 +2958,11 @@ pub struct ElementHandleScreenshotResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleScrollIntoViewIfNeededParams {
-}
+pub struct ElementHandleScrollIntoViewIfNeededParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleScrollIntoViewIfNeededResult {
-}
+pub struct ElementHandleScrollIntoViewIfNeededResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2785,8 +3003,7 @@ pub struct ElementHandleSelectTextParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleSelectTextResult {
-}
+pub struct ElementHandleSelectTextResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2816,8 +3033,7 @@ pub struct ElementHandleSetInputFilesParamsPayloadsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleSetInputFilesResult {
-}
+pub struct ElementHandleSetInputFilesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2836,13 +3052,11 @@ pub struct ElementHandleTapParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleTapResult {
-}
+pub struct ElementHandleTapResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleTextContentParams {
-}
+pub struct ElementHandleTextContentParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2862,8 +3076,7 @@ pub struct ElementHandleTypeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleTypeResult {
-}
+pub struct ElementHandleTypeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2880,8 +3093,7 @@ pub struct ElementHandleUncheckParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleUncheckResult {
-}
+pub struct ElementHandleUncheckResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2892,8 +3104,7 @@ pub struct ElementHandleWaitForElementStateParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ElementHandleWaitForElementStateResult {
-}
+pub struct ElementHandleWaitForElementStateResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3033,8 +3244,7 @@ pub struct FrameBlurParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameBlurResult {
-}
+pub struct FrameBlurResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3055,8 +3265,7 @@ pub struct FrameCheckParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameCheckResult {
-}
+pub struct FrameCheckResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3089,8 +3298,7 @@ pub struct FrameClickParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameClickResult {
-}
+pub struct FrameClickResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3132,8 +3340,7 @@ pub struct FrameDblclickParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameDblclickResult {
-}
+pub struct FrameDblclickResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3150,8 +3357,7 @@ pub struct FrameDispatchEventParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameDispatchEventResult {
-}
+pub struct FrameDispatchEventResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3178,8 +3384,7 @@ pub struct FrameDragAndDropParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameDragAndDropResult {
-}
+pub struct FrameDragAndDropResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3222,8 +3427,7 @@ pub struct FrameDropParamsPayloadsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameDropResult {
-}
+pub struct FrameDropResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3324,8 +3528,7 @@ pub struct FrameExpectParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameExpectResult {
-}
+pub struct FrameExpectResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3342,8 +3545,7 @@ pub struct FrameFillParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameFillResult {
-}
+pub struct FrameFillResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3356,13 +3558,11 @@ pub struct FrameFocusParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameFocusResult {
-}
+pub struct FrameFocusResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameFrameElementParams {
-}
+pub struct FrameFrameElementParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3415,8 +3615,7 @@ pub struct FrameHideHighlightParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameHideHighlightResult {
-}
+pub struct FrameHideHighlightResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3429,8 +3628,7 @@ pub struct FrameHighlightParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameHighlightResult {
-}
+pub struct FrameHighlightResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3453,8 +3651,7 @@ pub struct FrameHoverParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameHoverResult {
-}
+pub struct FrameHoverResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3645,8 +3842,7 @@ pub struct FramePressParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FramePressResult {
-}
+pub struct FramePressResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3752,8 +3948,7 @@ pub struct FrameSetContentParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameSetContentResult {
-}
+pub struct FrameSetContentResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3787,8 +3982,7 @@ pub struct FrameSetInputFilesParamsPayloadsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameSetInputFilesResult {
-}
+pub struct FrameSetInputFilesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3811,8 +4005,7 @@ pub struct FrameTapParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameTapResult {
-}
+pub struct FrameTapResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3832,8 +4025,7 @@ pub struct FrameTextContentResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameTitleParams {
-}
+pub struct FrameTitleParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3856,8 +4048,7 @@ pub struct FrameTypeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameTypeResult {
-}
+pub struct FrameTypeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3878,8 +4069,7 @@ pub struct FrameUncheckParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameUncheckResult {
-}
+pub struct FrameUncheckResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3934,8 +4124,7 @@ pub struct FrameWaitForTimeoutParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameWaitForTimeoutResult {
-}
+pub struct FrameWaitForTimeoutResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3954,8 +4143,7 @@ pub struct FrameWebmcpCallToolResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameWebmcpToolsParams {
-}
+pub struct FrameWebmcpToolsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4056,13 +4244,11 @@ pub struct IndexedDBDatabaseStoresItemRecordsItem {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JSHandleDisposeParams {
-}
+pub struct JSHandleDisposeParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JSHandleDisposeResult {
-}
+pub struct JSHandleDisposeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4100,8 +4286,7 @@ pub struct JSHandleEvaluateExpressionResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JSHandleGetPropertyListParams {
-}
+pub struct JSHandleGetPropertyListParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4137,8 +4322,7 @@ pub struct JSHandleInitializer {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JSHandleJsonValueParams {
-}
+pub struct JSHandleJsonValueParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4229,48 +4413,39 @@ pub struct PageBindingCallEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageBringToFrontParams {
-}
+pub struct PageBringToFrontParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageBringToFrontResult {
-}
+pub struct PageBringToFrontResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageCancelPickLocatorParams {
-}
+pub struct PageCancelPickLocatorParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageCancelPickLocatorResult {
-}
+pub struct PageCancelPickLocatorResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageClearConsoleMessagesParams {
-}
+pub struct PageClearConsoleMessagesParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageClearConsoleMessagesResult {
-}
+pub struct PageClearConsoleMessagesResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageClearPageErrorsParams {
-}
+pub struct PageClearPageErrorsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageClearPageErrorsResult {
-}
+pub struct PageClearPageErrorsResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageCloseEvent {
-}
+pub struct PageCloseEvent {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4281,8 +4456,7 @@ pub struct PageCloseParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageCloseResult {
-}
+pub struct PageCloseResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4317,8 +4491,7 @@ pub struct PageConsoleMessagesResultMessagesItemLocation {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageCrashEvent {
-}
+pub struct PageCrashEvent {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4345,8 +4518,7 @@ pub struct PageEmulateMediaParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageEmulateMediaResult {
-}
+pub struct PageEmulateMediaResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4476,13 +4648,11 @@ pub struct PageGoForwardResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageHideHighlightParams {
-}
+pub struct PageHideHighlightParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageHideHighlightResult {
-}
+pub struct PageHideHighlightResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4513,8 +4683,7 @@ pub struct PageKeyboardDownParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageKeyboardDownResult {
-}
+pub struct PageKeyboardDownResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4525,8 +4694,7 @@ pub struct PageKeyboardInsertTextParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageKeyboardInsertTextResult {
-}
+pub struct PageKeyboardInsertTextResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4539,8 +4707,7 @@ pub struct PageKeyboardPressParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageKeyboardPressResult {
-}
+pub struct PageKeyboardPressResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4553,8 +4720,7 @@ pub struct PageKeyboardTypeParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageKeyboardTypeResult {
-}
+pub struct PageKeyboardTypeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4565,8 +4731,7 @@ pub struct PageKeyboardUpParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageKeyboardUpResult {
-}
+pub struct PageKeyboardUpResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4591,8 +4756,7 @@ pub struct PageMouseClickParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageMouseClickResult {
-}
+pub struct PageMouseClickResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4605,8 +4769,7 @@ pub struct PageMouseDownParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageMouseDownResult {
-}
+pub struct PageMouseDownResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4621,8 +4784,7 @@ pub struct PageMouseMoveParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageMouseMoveResult {
-}
+pub struct PageMouseMoveResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4635,8 +4797,7 @@ pub struct PageMouseUpParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageMouseUpResult {
-}
+pub struct PageMouseUpResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4649,8 +4810,7 @@ pub struct PageMouseWheelParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageMouseWheelResult {
-}
+pub struct PageMouseWheelResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4719,8 +4879,7 @@ pub struct PagePdfResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PagePickLocatorParams {
-}
+pub struct PagePickLocatorParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4759,18 +4918,15 @@ pub struct PageReloadResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageRequestGCParams {
-}
+pub struct PageRequestGCParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageRequestGCResult {
-}
+pub struct PageRequestGCResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageRequestsParams {
-}
+pub struct PageRequestsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4789,8 +4945,7 @@ pub struct PageResolveLocatorHandlerNoReplyParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageResolveLocatorHandlerNoReplyResult {
-}
+pub struct PageResolveLocatorHandlerNoReplyResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4800,13 +4955,11 @@ pub struct PageRouteEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageRunBeforeUnloadParams {
-}
+pub struct PageRunBeforeUnloadParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageRunBeforeUnloadResult {
-}
+pub struct PageRunBeforeUnloadResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4821,8 +4974,7 @@ pub struct PageScreencastChapterParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastChapterResult {
-}
+pub struct PageScreencastChapterResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4833,8 +4985,7 @@ pub struct PageScreencastFrameAckParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastFrameAckResult {
-}
+pub struct PageScreencastFrameAckResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -4848,13 +4999,11 @@ pub struct PageScreencastFrameEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastHideActionsParams {
-}
+pub struct PageScreencastHideActionsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastHideActionsResult {
-}
+pub struct PageScreencastHideActionsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4865,8 +5014,7 @@ pub struct PageScreencastRemoveOverlayParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastRemoveOverlayResult {
-}
+pub struct PageScreencastRemoveOverlayResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4877,8 +5025,7 @@ pub struct PageScreencastSetOverlayVisibleParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastSetOverlayVisibleResult {
-}
+pub struct PageScreencastSetOverlayVisibleResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4908,8 +5055,7 @@ pub struct PageScreencastShowActionsParamsStyle {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastShowActionsResult {
-}
+pub struct PageScreencastShowActionsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4959,13 +5105,11 @@ pub struct PageScreencastStartResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastStopParams {
-}
+pub struct PageScreencastStopParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageScreencastStopResult {
-}
+pub struct PageScreencastStopResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5018,8 +5162,7 @@ pub struct PageSetDockTileParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageSetDockTileResult {
-}
+pub struct PageSetDockTileResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5030,8 +5173,7 @@ pub struct PageSetExtraHTTPHeadersParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageSetExtraHTTPHeadersResult {
-}
+pub struct PageSetExtraHTTPHeadersResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5055,8 +5197,7 @@ pub struct PageSetNetworkInterceptionPatternsParamsPatternsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageSetNetworkInterceptionPatternsResult {
-}
+pub struct PageSetNetworkInterceptionPatternsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5076,8 +5217,7 @@ pub struct PageSetViewportSizeParamsViewportSize {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageSetViewportSizeResult {
-}
+pub struct PageSetViewportSizeResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5101,8 +5241,7 @@ pub struct PageSetWebSocketInterceptionPatternsParamsPatternsItem {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageSetWebSocketInterceptionPatternsResult {
-}
+pub struct PageSetWebSocketInterceptionPatternsResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5113,8 +5252,7 @@ pub struct PageStartCSSCoverageParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageStartCSSCoverageResult {
-}
+pub struct PageStartCSSCoverageResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5127,13 +5265,11 @@ pub struct PageStartJSCoverageParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageStartJSCoverageResult {
-}
+pub struct PageStartJSCoverageResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageStopCSSCoverageParams {
-}
+pub struct PageStopCSSCoverageParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5159,8 +5295,7 @@ pub struct PageStopCSSCoverageResultEntriesItemRangesItem {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageStopJSCoverageParams {
-}
+pub struct PageStopJSCoverageParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5205,8 +5340,7 @@ pub struct PageTouchscreenTapParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageTouchscreenTapResult {
-}
+pub struct PageTouchscreenTapResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5217,8 +5351,7 @@ pub struct PageUnregisterLocatorHandlerParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageUnregisterLocatorHandlerResult {
-}
+pub struct PageUnregisterLocatorHandlerResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5231,8 +5364,7 @@ pub struct PageUpdateSubscriptionParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageUpdateSubscriptionResult {
-}
+pub struct PageUpdateSubscriptionResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5269,8 +5401,7 @@ pub struct PageWebStorageClearParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageWebStorageClearResult {
-}
+pub struct PageWebStorageClearResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5312,8 +5443,7 @@ pub struct PageWebStorageRemoveItemParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageWebStorageRemoveItemResult {
-}
+pub struct PageWebStorageRemoveItemResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5328,8 +5458,7 @@ pub struct PageWebStorageSetItemParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageWebStorageSetItemResult {
-}
+pub struct PageWebStorageSetItemResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5493,8 +5622,7 @@ pub struct RequestInitializer {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RequestRawRequestHeadersParams {
-}
+pub struct RequestRawRequestHeadersParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5504,8 +5632,7 @@ pub struct RequestRawRequestHeadersResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RequestResponseParams {
-}
+pub struct RequestResponseParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5538,8 +5665,7 @@ pub struct ResourceTiming {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseBodyParams {
-}
+pub struct ResponseBodyParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5549,8 +5675,7 @@ pub struct ResponseBodyResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseHttpVersionParams {
-}
+pub struct ResponseHttpVersionParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5572,8 +5697,7 @@ pub struct ResponseInitializer {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseRawResponseHeadersParams {
-}
+pub struct ResponseRawResponseHeadersParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5583,8 +5707,7 @@ pub struct ResponseRawResponseHeadersResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseSecurityDetailsParams {
-}
+pub struct ResponseSecurityDetailsParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5595,8 +5718,7 @@ pub struct ResponseSecurityDetailsResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseServerAddrParams {
-}
+pub struct ResponseServerAddrParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5607,8 +5729,7 @@ pub struct ResponseServerAddrResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResponseSizesParams {
-}
+pub struct ResponseSizesParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5640,8 +5761,7 @@ pub struct RouteAbortParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RouteAbortResult {
-}
+pub struct RouteAbortResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5660,8 +5780,7 @@ pub struct RouteContinueParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RouteContinueResult {
-}
+pub struct RouteContinueResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5680,8 +5799,7 @@ pub struct RouteFulfillParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RouteFulfillResult {
-}
+pub struct RouteFulfillResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5698,8 +5816,7 @@ pub struct RouteRedirectNavigationRequestParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RouteRedirectNavigationRequestResult {
-}
+pub struct RouteRedirectNavigationRequestResult {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5819,13 +5936,11 @@ pub struct TracingHarStartResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingGroupEndParams {
-}
+pub struct TracingTracingGroupEndParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingGroupEndResult {
-}
+pub struct TracingTracingGroupEndResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5849,8 +5964,7 @@ pub struct TracingTracingGroupParamsLocation {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingGroupResult {
-}
+pub struct TracingTracingGroupResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5888,8 +6002,7 @@ pub struct TracingTracingStartParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingStartResult {
-}
+pub struct TracingTracingStartResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5909,13 +6022,11 @@ pub struct TracingTracingStopChunkResult {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingStopParams {
-}
+pub struct TracingTracingStopParams {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TracingTracingStopResult {
-}
+pub struct TracingTracingStopResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5951,8 +6062,7 @@ pub struct VirtualCredential {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkerCloseEvent {
-}
+pub struct WorkerCloseEvent {}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -5981,8 +6091,7 @@ pub struct WorkerDisconnectParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkerDisconnectResult {
-}
+pub struct WorkerDisconnectResult {}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6035,6 +6144,4 @@ pub struct WorkerUpdateSubscriptionParams {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkerUpdateSubscriptionResult {
-}
-
+pub struct WorkerUpdateSubscriptionResult {}

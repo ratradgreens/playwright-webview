@@ -1,0 +1,9 @@
+{
+  "addedBytesOn": 1572864,
+  "addedBytesOff": 0,
+  "injectedBytes": 40960,
+  "injectedGzipBytes": 15360,
+  "attachMs": 30,
+  "commandOverheadP50Ms": 1,
+  "npmTarballBytes": 102400
+}

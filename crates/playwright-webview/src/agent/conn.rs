@@ -102,6 +102,8 @@ fn handle_connection(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     stream.set_nodelay(true)?;
     let busy = shared.conn.lock().unwrap().is_some();
     let token = shared.token.clone();
+    // The callback signature is fixed by tungstenite.
+    #[allow(clippy::result_large_err)]
     let check = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
         let path = req.uri().path().trim_start_matches('/');
         if !ws::ct_eq(path.as_bytes(), token.as_bytes()) {
@@ -270,10 +272,9 @@ mod tests {
 
     #[test]
     fn incoming_parses() {
-        let m: Incoming = serde_json::from_str(
-            r#"{"id":3,"guid":"frame@1","method":"click","params":{"selector":"a"},"metadata":{"timeout":500}}"#,
-        )
-        .unwrap();
+        let m: Incoming =
+            serde_json::from_str(r#"{"id":3,"guid":"frame@1","method":"click","params":{"selector":"a"},"metadata":{"timeout":500}}"#)
+                .unwrap();
         assert_eq!(m.id_json(), "3");
         let s: Incoming = serde_json::from_str(r#"{"id":"ab@2","guid":"Playwright","method":"initialize","params":{}}"#).unwrap();
         assert_eq!(s.id_json(), r#""ab@2""#);

@@ -115,11 +115,11 @@ impl Shared {
                     out.push(model::event(model::PAGE, "crash", "{}"));
                 }
             }
-            if !out.is_empty() {
-                if let Some(c) = self.conn.lock().unwrap().as_ref().filter(|c| c.ready.load(Ordering::SeqCst)) {
-                    for m in out {
-                        c.send(m.into_bytes());
-                    }
+            if !out.is_empty()
+                && let Some(c) = self.conn.lock().unwrap().as_ref().filter(|c| c.ready.load(Ordering::SeqCst))
+            {
+                for m in out {
+                    c.send(m.into_bytes());
                 }
             }
         }
@@ -158,10 +158,10 @@ pub fn start(
     install(shared.clone());
     let endpoint = format!("ws://127.0.0.1:{}/{}", addr.port(), token);
     let line = format!("PLAYWRIGHT_WEBVIEW_ENDPOINT={endpoint}");
-    if let Ok(path) = std::env::var(ENV_ENDPOINT_FILE) {
-        if !path.is_empty() {
-            std::fs::write(&path, format!("{line}\n")).map_err(Error::EndpointFile)?;
-        }
+    if let Ok(path) = std::env::var(ENV_ENDPOINT_FILE)
+        && !path.is_empty()
+    {
+        std::fs::write(&path, format!("{line}\n")).map_err(Error::EndpointFile)?;
     }
     {
         use std::io::Write;
@@ -169,10 +169,7 @@ pub fn start(
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
     }
-    std::thread::Builder::new()
-        .name("playwright-webview".into())
-        .spawn(move || conn::serve(listener, shared))
-        .map_err(Error::Bind)?;
+    std::thread::Builder::new().name("playwright-webview".into()).spawn(move || conn::serve(listener, shared)).map_err(Error::Bind)?;
     Ok(Handle { endpoint: Some(endpoint) })
 }
 

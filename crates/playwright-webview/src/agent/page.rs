@@ -24,8 +24,7 @@ struct InputState {
     buttons: Vec<MouseButton>,
 }
 
-static INPUT: Mutex<InputState> =
-    Mutex::new(InputState { x: 0.0, y: 0.0, modifiers: 0, buttons: Vec::new() });
+static INPUT: Mutex<InputState> = Mutex::new(InputState { x: 0.0, y: 0.0, modifiers: 0, buttons: Vec::new() });
 
 /// Per-command context.
 struct Ctx<'a> {
@@ -94,10 +93,8 @@ impl<'a> Ctx<'a> {
     fn page_error(&self, err: &Value, log: Option<&Value>) -> ProtoError {
         let name = err.get("name").and_then(Value::as_str).unwrap_or("Error");
         let message = err.get("message").and_then(Value::as_str).unwrap_or("error").to_string();
-        let log: Vec<String> = log
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
-            .unwrap_or_default();
+        let log: Vec<String> =
+            log.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let mut e = if name == "TimeoutError" { self.timeout_error() } else { ProtoError::new(message) };
         e.log = log;
         e
@@ -174,7 +171,13 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         }
         "hover" => {
             let p: p::FrameHoverParams = c.params()?;
-            let pt = action_point(&c, target(&p.selector, p.strict), p.position.map(|p| (p.x, p.y)), p.force.unwrap_or(false), p.trial.unwrap_or(false))?;
+            let pt = action_point(
+                &c,
+                target(&p.selector, p.strict),
+                p.position.map(|p| (p.x, p.y)),
+                p.force.unwrap_or(false),
+                p.trial.unwrap_or(false),
+            )?;
             if !p.trial.unwrap_or(false) {
                 mouse_move(&c, pt.0, pt.1, 1);
                 settle(&c);
@@ -208,13 +211,27 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         }
         "check" | "uncheck" => {
             let p: p::FrameCheckParams = c.params()?;
-            set_checked(&c, target(&p.selector, p.strict), m == "check", p.position.map(|p| (p.x, p.y)), p.force.unwrap_or(false), p.trial.unwrap_or(false))
+            set_checked(
+                &c,
+                target(&p.selector, p.strict),
+                m == "check",
+                p.position.map(|p| (p.x, p.y)),
+                p.force.unwrap_or(false),
+                p.trial.unwrap_or(false),
+            )
         }
         "setChecked" => {
             let v: Value = c.params()?;
             let sel = v["selector"].as_str().unwrap_or("");
             let pos = v.get("position").and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
-            set_checked(&c, target(sel, v["strict"].as_bool()), v["checked"].as_bool().unwrap_or(true), pos, v["force"].as_bool().unwrap_or(false), v["trial"].as_bool().unwrap_or(false))
+            set_checked(
+                &c,
+                target(sel, v["strict"].as_bool()),
+                v["checked"].as_bool().unwrap_or(true),
+                pos,
+                v["force"].as_bool().unwrap_or(false),
+                v["trial"].as_bool().unwrap_or(false),
+            )
         }
         "selectOption" => {
             let v: Value = c.params()?;
@@ -256,8 +273,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             settle(&c);
             ok()
         }
-        "textContent" | "innerText" | "innerHTML" | "getAttribute" | "inputValue" | "isVisible" | "isHidden"
-        | "isEnabled" | "isDisabled" | "isEditable" | "isChecked" => {
+        "textContent" | "innerText" | "innerHTML" | "getAttribute" | "inputValue" | "isVisible" | "isHidden" | "isEnabled"
+        | "isDisabled" | "isEditable" | "isChecked" => {
             let v: Value = c.params()?;
             let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
             t["op"] = json!(m);
@@ -296,7 +313,10 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let wrapped = if is_fn { format!("(p) => ({expr})(p[0], p[1])") } else { format!("(p) => ({expr})") };
             let r = evaluate(&c, &wrapped, Some(true), &arg, None, true);
             let refs: Vec<Value> = ids.iter().map(|id| json!({ "e": id.to_string() })).collect();
-            let _ = eval_main(&c, format!("const M=globalThis.__pwwvMain;if(M)for(const r of {})M.dispose(r);return null;", Value::Array(refs)));
+            let _ = eval_main(
+                &c,
+                format!("const M=globalThis.__pwwvMain;if(M)for(const r of {})M.dispose(r);return null;", Value::Array(refs)),
+            );
             for id in &ids {
                 let _ = c.page("disposeHandle", json!({ "handle": id.to_string() }));
             }
@@ -359,9 +379,16 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         "addStyleTag" | "addScriptTag" => {
             let v: Value = c.params()?;
             let body = if m == "addStyleTag" {
-                format!("const s=document.createElement('style');s.textContent={};(document.head||document.documentElement).appendChild(s);", v["content"])
+                format!(
+                    "const s=document.createElement('style');s.textContent={};(document.head||document.documentElement).appendChild(s);",
+                    v["content"]
+                )
             } else {
-                format!("const s=document.createElement('script');if({t})s.type={t};s.textContent={c};(document.head||document.documentElement).appendChild(s);", t = v["type"], c = v["content"])
+                format!(
+                    "const s=document.createElement('script');if({t})s.type={t};s.textContent={c};(document.head||document.documentElement).appendChild(s);",
+                    t = v["type"],
+                    c = v["content"]
+                )
             };
             if v.get("url").is_some_and(|u| u.is_string()) {
                 return Err(ProtoError::unsupported("Frame", &format!("{m} with url")));
@@ -536,7 +563,9 @@ fn key_event(c: &Ctx, down: bool, k: &KeyDef) {
         s.modifiers
     };
     let k = k.clone();
-    c.shared.ui.run(move |b| b.input(if down { InputEvent::KeyDown { key: k, modifiers: m } } else { InputEvent::KeyUp { key: k, modifiers: m } }));
+    c.shared.ui.run(move |b| {
+        b.input(if down { InputEvent::KeyDown { key: k, modifiers: m } } else { InputEvent::KeyUp { key: k, modifiers: m } })
+    });
 }
 
 fn resolve_key(name: &str) -> Result<KeyDef, ProtoError> {
@@ -682,7 +711,14 @@ fn truthy(r: &Value) -> bool {
 
 /// Evaluates in the page's main world. Returns the serialized value (by value), or
 /// \`{"h":id,"preview":..,"element":bool,"value":..}\` when \`by_value\` is false.
-fn evaluate(c: &Ctx, expression: &str, is_function: Option<bool>, arg: &Value, this_handle: Option<&str>, by_value: bool) -> Result<Value, ProtoError> {
+fn evaluate(
+    c: &Ctx,
+    expression: &str,
+    is_function: Option<bool>,
+    arg: &Value,
+    this_handle: Option<&str>,
+    by_value: bool,
+) -> Result<Value, ProtoError> {
     let handles: Vec<String> = arg
         .get("handles")
         .and_then(Value::as_array)
@@ -713,7 +749,11 @@ fn evaluate(c: &Ctx, expression: &str, is_function: Option<bool>, arg: &Value, t
         let stack = err.get("stack").and_then(Value::as_str).unwrap_or("").to_string();
         // JavaScriptCore stacks do not repeat the message, so it is prepended as V8 does.
         let head = format!("{name}: {message}");
-        return Err(ProtoError::new(if stack.is_empty() || stack.starts_with(&head) { if stack.is_empty() { head } else { stack } } else { format!("{head}\n{stack}") }));
+        return Err(ProtoError::new(if stack.is_empty() || stack.starts_with(&head) {
+            if stack.is_empty() { head } else { stack }
+        } else {
+            format!("{head}\n{stack}")
+        }));
     }
     Ok(v)
 }
@@ -800,7 +840,12 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
         "getPropertyList" => Ok(r#"{"properties":[]}"#.into()),
         "screenshot" if is_el => {
             let r = c.page("boundingBox", handle_target(&guid))?;
-            let clip = [r["x"].as_f64().unwrap_or(0.0), r["y"].as_f64().unwrap_or(0.0), r["width"].as_f64().unwrap_or(0.0), r["height"].as_f64().unwrap_or(0.0)];
+            let clip = [
+                r["x"].as_f64().unwrap_or(0.0),
+                r["y"].as_f64().unwrap_or(0.0),
+                r["width"].as_f64().unwrap_or(0.0),
+                r["height"].as_f64().unwrap_or(0.0),
+            ];
             screenshot(&c, false, Some(clip))
         }
         "boundingBox" if is_el => {
@@ -819,15 +864,19 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
                 mouse_move(&c, pt.0, pt.1, 1);
                 return ok();
             }
-            click(&c, handle_target(&guid), ClickOpts {
-                button: button(v["button"].as_str()),
-                count,
-                delay: v["delay"].as_f64().unwrap_or(0.0),
-                modifiers: 0,
-                position: pos,
-                force: v["force"].as_bool().unwrap_or(false),
-                trial: v["trial"].as_bool().unwrap_or(false),
-            })
+            click(
+                &c,
+                handle_target(&guid),
+                ClickOpts {
+                    button: button(v["button"].as_str()),
+                    count,
+                    delay: v["delay"].as_f64().unwrap_or(0.0),
+                    modifiers: 0,
+                    position: pos,
+                    force: v["force"].as_bool().unwrap_or(false),
+                    trial: v["trial"].as_bool().unwrap_or(false),
+                },
+            )
         }
         "fill" if is_el => {
             let v: Value = c.params()?;
@@ -837,11 +886,17 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
             ok()
         }
         "focus" | "scrollIntoViewIfNeeded" if is_el => {
-            c.page("focus", { let mut t = handle_target(&guid); t["scrollOnly"] = json!(m != "focus"); t })?;
+            c.page("focus", {
+                let mut t = handle_target(&guid);
+                t["scrollOnly"] = json!(m != "focus");
+                t
+            })?;
             ok()
         }
         "textContent" | "innerText" | "innerHTML" | "getAttribute" | "inputValue" | "isVisible" | "isHidden" | "isEnabled"
-        | "isDisabled" | "isEditable" | "isChecked" if is_el => {
+        | "isDisabled" | "isEditable" | "isChecked"
+            if is_el =>
+        {
             let v: Value = c.params()?;
             let mut t = handle_target(&guid);
             t["op"] = json!(m);
@@ -864,11 +919,11 @@ fn shift_handle_indexes(v: &mut Value) {
 fn shift_handle_indexes_by(v: &mut Value, by: u64) {
     match v {
         Value::Object(o) => {
-            if let Some(Value::Number(n)) = o.get("h") {
-                if let Some(i) = n.as_u64() {
-                    o.insert("h".into(), json!(i + by));
-                    return;
-                }
+            if let Some(Value::Number(n)) = o.get("h")
+                && let Some(i) = n.as_u64()
+            {
+                o.insert("h".into(), json!(i + by));
+                return;
             }
             for (_, x) in o.iter_mut() {
                 shift_handle_indexes_by(x, by);
@@ -893,7 +948,9 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
                     super::handlers::platform()
                 )));
             }
-            let clip = v.get("clip").and_then(|r| Some([r.get("x")?.as_f64()?, r.get("y")?.as_f64()?, r.get("width")?.as_f64()?, r.get("height")?.as_f64()?]));
+            let clip = v
+                .get("clip")
+                .and_then(|r| Some([r.get("x")?.as_f64()?, r.get("y")?.as_f64()?, r.get("width")?.as_f64()?, r.get("height")?.as_f64()?]));
             screenshot(&c, v["fullPage"].as_bool().unwrap_or(false), clip)
         }
         "reload" => {

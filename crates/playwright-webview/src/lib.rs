@@ -75,7 +75,12 @@ pub fn attach<W: Attachable + ?Sized>(webview: &W) -> Result<Handle, Error> {
     if std::env::var(ENV_ENABLE).as_deref() != Ok("1") {
         return Ok(Handle::default());
     }
-    webview.__attach()
+    let t0 = std::time::Instant::now();
+    let r = webview.__attach();
+    if std::env::var("PLAYWRIGHT_WEBVIEW_DEBUG").as_deref() == Ok("1") {
+        eprintln!("[pwwv] attach ready in {:.2} ms", t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    r
 }
 
 /// Attaches the automation agent to a webview. Without the `automation` feature this does nothing

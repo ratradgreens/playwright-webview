@@ -9,9 +9,9 @@ description = "Smallest wry app with playwright-webview attached."
 
 [features]
 default = ["automation"]
-automation = ["playwright-webview/automation"]
+automation = ["dep:playwright-webview", "playwright-webview/automation"]
 
 [dependencies]
-playwright-webview = { path = "../../crates/playwright-webview", features = ["wry"] }
+playwright-webview = { path = "../../crates/playwright-webview", features = ["wry"], optional = true }
 wry = { workspace = true }
 tao = { version = "0.38", default-features = false, features = ["rwh_06"] }

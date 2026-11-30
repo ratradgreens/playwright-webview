@@ -49,14 +49,23 @@ pub enum InputEvent {
 #[derive(Debug, Clone)]
 pub enum BackendEvent {
     /// A new document was committed for the main frame.
-    Committed { url: String },
+    Committed {
+        url: String,
+    },
     DomContentLoaded,
     Load,
     /// A navigation failed before commit.
-    NavigationFailed { url: String, error: String },
+    NavigationFailed {
+        url: String,
+        error: String,
+    },
     /// A raw JSON event from the page (console, page errors).
     Page(String),
-    Dialog { kind: &'static str, message: String, default_value: String },
+    Dialog {
+        kind: &'static str,
+        message: String,
+        default_value: String,
+    },
     Closed,
     Crashed,
 }
@@ -92,9 +101,12 @@ pub fn set_backend(b: Rc<dyn Backend>) {
     BACKEND.with(|cell| *cell.borrow_mut() = Some(b));
 }
 
+/// A unit of work for the UI thread.
+pub type Task = Box<dyn FnOnce() + Send>;
+
 /// Posts closures to the UI thread.
 pub struct Ui {
-    invoke: Box<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>,
+    invoke: Box<dyn Fn(Task) + Send + Sync>,
 }
 
 #[derive(Debug)]

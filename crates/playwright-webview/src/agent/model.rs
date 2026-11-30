@@ -95,12 +95,7 @@ pub fn initial_objects(shared: &Shared, st: &super::PageState) -> Vec<String> {
     let st = st.clone();
     let mut v = Vec::with_capacity(16);
     for name in ["chromium", "firefox", "webkit"] {
-        v.push(create(
-            "",
-            "BrowserType",
-            &format!("browser-type@{name}"),
-            &format!(r#"{{"executablePath":"","name":"{name}"}}"#),
-        ));
+        v.push(create("", "BrowserType", &format!("browser-type@{name}"), &format!(r#"{{"executablePath":"","name":"{name}"}}"#)));
     }
     v.push(create("", "Android", "android@1", "{}"));
     v.push(create("", "Electron", "electron@1", "{}"));
@@ -108,12 +103,7 @@ pub fn initial_objects(shared: &Shared, st: &super::PageState) -> Vec<String> {
         "",
         "Browser",
         BROWSER,
-        &format!(
-            r#"{{"version":{},"name":"{}","browserName":"{}"}}"#,
-            js(&shared.engine_version),
-            shared.engine_name,
-            shared.engine_name
-        ),
+        &format!(r#"{{"version":{},"name":"{}","browserName":"{}"}}"#, js(&shared.engine_version), shared.engine_name, shared.engine_name),
     ));
     v.push(create(BROWSER, "Tracing", TRACING, "{}"));
     v.push(create(BROWSER, "Tracing", REQUEST_TRACING, "{}"));
@@ -136,20 +126,12 @@ pub fn initial_objects(shared: &Shared, st: &super::PageState) -> Vec<String> {
     if st.load {
         states.push("\"load\"");
     }
-    v.push(create(
-        CONTEXT,
-        "Frame",
-        FRAME,
-        &format!(r#"{{"url":{},"name":"","loadStates":[{}]}}"#, js(&st.url), states.join(",")),
-    ));
+    v.push(create(CONTEXT, "Frame", FRAME, &format!(r#"{{"url":{},"name":"","loadStates":[{}]}}"#, js(&st.url), states.join(","))));
     v.push(create(
         CONTEXT,
         "Page",
         PAGE,
-        &format!(
-            r#"{{"mainFrame":{{"guid":"{FRAME}"}},"viewportSize":{{"width":{w},"height":{h}}},"isClosed":{}}}"#,
-            st.closed
-        ),
+        &format!(r#"{{"mainFrame":{{"guid":"{FRAME}"}},"viewportSize":{{"width":{w},"height":{h}}},"isClosed":{}}}"#, st.closed),
     ));
     v.push(event(CONTEXT, "page", &format!(r#"{{"page":{{"guid":"{PAGE}"}}}}"#)));
     v.push(create("", "Playwright", PLAYWRIGHT, &format!(
@@ -255,7 +237,8 @@ mod tests {
         assert_eq!(v["params"]["guid"], BROWSER);
         let r = String::from_utf8(result_message("7", "")).unwrap();
         assert_eq!(r, r#"{"id":7,"result":{}}"#);
-        let e = ProtoError { name: "TimeoutError", message: "Timeout 5ms exceeded.".into(), details: Some("{}".into()), log: vec!["x".into()] };
+        let e =
+            ProtoError { name: "TimeoutError", message: "Timeout 5ms exceeded.".into(), details: Some("{}".into()), log: vec!["x".into()] };
         let v: serde_json::Value = serde_json::from_slice(&error_message("3", &e)).unwrap();
         assert_eq!(v["error"]["error"]["name"], "TimeoutError");
         assert_eq!(v["log"][0], "x");

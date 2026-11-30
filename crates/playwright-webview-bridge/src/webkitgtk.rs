@@ -1,11 +1,11 @@
 //! WebKitGTK implementation: script message handler for events, async JS functions for calls.
 
 use crate::{BridgeError, BridgeOptions, World, encode_call, shim_source};
+use javascriptcore::ValueExt;
 use std::cell::RefCell;
 use std::rc::Rc;
-use javascriptcore::ValueExt;
-use webkit2gtk::{UserContentManagerExt, WebViewExt};
 use webkit2gtk::{UserContentManager, WebView};
+use webkit2gtk::{UserContentManagerExt, WebViewExt};
 
 type EventHandler = Box<dyn Fn(&str)>;
 
@@ -64,14 +64,9 @@ impl Bridge {
             World::Main => None,
             World::Isolated => Some(self.inner.opts.name),
         };
-        self.inner.webview.call_async_javascript_function(
-            &body,
-            None,
-            world_name,
-            None,
-            None::<&gio::Cancellable>,
-            move |r| reply(convert(r)),
-        );
+        self.inner
+            .webview
+            .call_async_javascript_function(&body, None, world_name, None, None::<&gio::Cancellable>, move |r| reply(convert(r)));
     }
 
     /// Evaluates a script (not a function body) in the given world. This is the slow fallback.
@@ -119,11 +114,11 @@ fn register(ucm: &UserContentManager, inner: &Rc<Inner>) {
     ucm.connect_script_message_received(Some(inner.opts.name), move |_, msg| {
         let Some(inner) = weak.upgrade() else { return };
         let Some(s) = msg.js_value().map(|v| v.to_str().to_string()) else { return };
-        if let Some(h) = inner.on_event.borrow().as_ref() {
-            if let Some(parts) = crate::decode_events(&s) {
-                for p in parts {
-                    h(p);
-                }
+        if let Some(h) = inner.on_event.borrow().as_ref()
+            && let Some(parts) = crate::decode_events(&s)
+        {
+            for p in parts {
+                h(p);
             }
         }
     });

@@ -1,0 +1,15 @@
+[package]
+name = "size-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Measures what attach() costs with the automation feature off. Used by scripts/budget.sh."
+
+[features]
+# Calls playwright_webview::attach with automation off. The binary must be the same size as without.
+attach = []
+
+[dependencies]
+playwright-webview = { path = "../../crates/playwright-webview" }

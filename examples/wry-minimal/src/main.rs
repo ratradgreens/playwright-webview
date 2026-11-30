@@ -7,7 +7,8 @@ use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-const PAGE: &str = "<!doctype html><title>wry-minimal</title><h1>wry-minimal</h1><button onclick=\"this.textContent='clicked'\">go</button>";
+const PAGE: &str =
+    "<!doctype html><title>wry-minimal</title><h1>wry-minimal</h1><button onclick=\"this.textContent='clicked'\">go</button>";
 
 fn main() -> wry::Result<()> {
     let event_loop = EventLoop::new();

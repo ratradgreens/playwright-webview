@@ -24,7 +24,12 @@ impl ProtoError {
     }
 
     pub fn closed() -> ProtoError {
-        ProtoError { name: "TargetClosedError", message: "Target page, context or browser has been closed".into(), details: None, log: Vec::new() }
+        ProtoError {
+            name: "TargetClosedError",
+            message: "Target page, context or browser has been closed".into(),
+            details: None,
+            log: Vec::new(),
+        }
     }
 
     pub fn unsupported(ty: &str, method: &str) -> ProtoError {

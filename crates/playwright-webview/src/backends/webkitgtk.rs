@@ -7,17 +7,17 @@ use crate::{Error, Handle};
 use gdk_sys as gs;
 use glib::translate::ToGlibPtr;
 use gtk::prelude::*;
+use javascriptcore::ValueExt;
 use playwright_webview_bridge::Bridge;
 use playwright_webview_bridge::{BridgeError, BridgeOptions, World};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use javascriptcore::ValueExt;
-use webkit2gtk::{UserContentManagerExt, WebViewExt};
 use webkit2gtk::{
     LoadEvent, ScriptDialog, ScriptDialogType, SnapshotOptions, SnapshotRegion, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, WebView,
 };
+use webkit2gtk::{UserContentManagerExt, WebViewExt};
 
 /// Main-world document-start script: reports DOMContentLoaded, console calls and page errors.
 const PAGE_HOOKS: &str = r#"(()=>{const P=globalThis.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvpage;if(!P||globalThis.__pwwvHooks)return;globalThis.__pwwvHooks=1;const s=v=>{try{P.postMessage(JSON.stringify(v))}catch(e){}};document.addEventListener('DOMContentLoaded',()=>s({e:'dcl'}),{once:true});const f=a=>{try{return typeof a==='string'?a:a instanceof Error?String(a):typeof a==='object'&&a!==null?(a instanceof Node?'JSHandle@node':JSON.stringify(a)):String(a)}catch(e){return String(a)}};const C=console;for(const t of['log','debug','info','error','warn','dir','dirxml','table','trace','clear','count','assert','timeEnd'])if(typeof C[t]==='function'){const o=C[t];C[t]=function(...a){if(t!=='assert'||!a[0]){const r=t==='assert'?a.slice(1):a;const st=(new Error().stack||'').split('\n')[1]||'';const m=/(\S+):(\d+):(\d+)/.exec(st)||[];s({e:'console',type:t==='warn'?'warning':t==='dir'||t==='dirxml'?t:t==='timeEnd'?'timeEnd':t,text:r.map(f).join(' '),args:r.map(f),url:m[1]||location.href,line:+(m[2]||0),column:+(m[3]||0)})}return o.apply(this,a)}}addEventListener('error',e=>{const x=e.error;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||e.message,stack:x&&x.stack||'',url:e.filename||location.href,line:e.lineno||0,column:e.colno||0})});addEventListener('unhandledrejection',e=>{const x=e.reason;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||String(x),stack:x&&x.stack||''})})})();"#;
@@ -105,7 +105,8 @@ fn connect(b: &Rc<WebKit>, ucm: &webkit2gtk::UserContentManager) {
             _ => "alert",
         };
         let message = d.message().map(|m| m.to_string()).unwrap_or_default();
-        let default_value = if kind == "prompt" { d.prompt_get_default_text().map(|t| t.to_string()).unwrap_or_default() } else { String::new() };
+        let default_value =
+            if kind == "prompt" { d.prompt_get_default_text().map(|t| t.to_string()).unwrap_or_default() } else { String::new() };
         *b.dialog.borrow_mut() = Some(d.clone());
         b.shared.on_backend_event(BackendEvent::Dialog { kind, message, default_value });
         true
@@ -210,11 +211,9 @@ impl Backend for WebKit {
         if let Some(d) = self.dialog.borrow_mut().take() {
             match d.dialog_type() {
                 ScriptDialogType::Confirm | ScriptDialogType::BeforeUnloadConfirm => d.confirm_set_confirmed(accept),
-                ScriptDialogType::Prompt => {
-                    if accept {
-                        let text = prompt_text.unwrap_or_else(|| d.prompt_get_default_text().map(|t| t.to_string()).unwrap_or_default());
-                        d.prompt_set_text(&text);
-                    }
+                ScriptDialogType::Prompt if accept => {
+                    let text = prompt_text.unwrap_or_else(|| d.prompt_get_default_text().map(|t| t.to_string()).unwrap_or_default());
+                    d.prompt_set_text(&text);
                 }
                 _ => {}
             }
@@ -251,18 +250,18 @@ fn encode_png(surface: &cairo::Surface, clip: Option<[f64; 4]>, zoom: f64) -> Re
 }
 
 fn focus_toplevel(wv: &WebView) {
-    if let Some(top) = wv.toplevel() {
-        if let Some(win) = top.window() {
-            unsafe {
-                let ev = gs::gdk_event_new(gs::GDK_FOCUS_CHANGE);
-                let f = ev as *mut gs::GdkEventFocus;
-                let wptr: *mut gs::GdkWindow = win.to_glib_none().0;
-                (*f).window = gobject_sys::g_object_ref(wptr as *mut _) as *mut gs::GdkWindow;
-                (*f).send_event = 1;
-                (*f).in_ = 1;
-                gtk_sys::gtk_widget_send_focus_change(top.to_glib_none().0, ev);
-                gs::gdk_event_free(ev);
-            }
+    if let Some(top) = wv.toplevel()
+        && let Some(win) = top.window()
+    {
+        unsafe {
+            let ev = gs::gdk_event_new(gs::GDK_FOCUS_CHANGE);
+            let f = ev as *mut gs::GdkEventFocus;
+            let wptr: *mut gs::GdkWindow = win.to_glib_none().0;
+            (*f).window = gobject_sys::g_object_ref(wptr as *mut _) as *mut gs::GdkWindow;
+            (*f).send_event = 1;
+            (*f).in_ = 1;
+            gtk_sys::gtk_widget_send_focus_change(top.to_glib_none().0, ev);
+            gs::gdk_event_free(ev);
         }
     }
     wv.grab_focus();
@@ -394,7 +393,8 @@ impl WebKit {
                     (*m).device = pointer;
                     e
                 }
-                InputEvent::MouseDown { x, y, button, click_count, modifiers } | InputEvent::MouseUp { x, y, button, click_count, modifiers } => {
+                InputEvent::MouseDown { x, y, button, click_count, modifiers }
+                | InputEvent::MouseUp { x, y, button, click_count, modifiers } => {
                     let down = matches!(ev, InputEvent::MouseDown { .. });
                     let e = gs::gdk_event_new(if down { gs::GDK_BUTTON_PRESS } else { gs::GDK_BUTTON_RELEASE });
                     let m = e as *mut gs::GdkEventButton;
