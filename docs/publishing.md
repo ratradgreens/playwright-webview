@@ -32,7 +32,11 @@ scripts/bootstrap-publish.sh
 ```
 
 The script refuses to run with uncommitted changes, checks that every version is `0.1.0`, and stops at
-the first failure. crates.io publishes are permanent, so the dry run comes first.
+the first failure. It skips any package whose `0.1.0` is already on the registry, so it can be run again
+after a failure. crates.io publishes are permanent, so the dry run comes first.
+
+The platform packages at `0.1.0` reserve the names; only the one for the machine running the script
+carries an addon. From `0.2.0` on, the release workflow builds all six.
 
 After it finishes, revoke the crates.io token.
 
@@ -48,6 +52,8 @@ For each of the three crates, on crates.io: Settings, Trusted Publishing, Add:
 | Repository name | `playwright-webview` |
 | Workflow filename | `release.yml` |
 | Environment | `release` |
+
+Then turn on "Trusted publishing only" for the crate, so tokens can no longer publish it.
 
 ### npm
 
@@ -72,10 +78,10 @@ Create the environment `release` under Settings, Environments, and limit it to t
 
 ## Every later release
 
-1. Move the `Unreleased` section of `CHANGELOG.md` under the new version.
+1. Make sure the `Unreleased` section of `CHANGELOG.md` lists the changes.
 2. Run `scripts/release.sh 0.2.0`. It sets the version in every `Cargo.toml` and `package.json`,
-   runs `scripts/check.sh`, commits and tags `v0.2.0`.
-3. Push the tag: `git push origin v0.2.0`.
+   moves the `Unreleased` entries under `0.2.0`, runs `scripts/check.sh`, commits and tags `v0.2.0`.
+3. Push: `git push origin main v0.2.0`.
 
 `release.yml` then:
 
@@ -85,4 +91,4 @@ Create the environment `release` under Settings, Environments, and limit it to t
 4. publishes the three crates to crates.io;
 5. creates a GitHub release with the addons, `SHA256SUMS` and the changelog section.
 
-`scripts/release-dry-run.sh` runs steps 1 to 3 locally with `--dry-run`.
+`scripts/release-dry-run.sh` runs the publish steps locally with `--dry-run`; nothing is uploaded.
