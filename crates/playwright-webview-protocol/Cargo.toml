@@ -1,0 +1,17 @@
+[package]
+name = "playwright-webview-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Playwright wire-protocol types generated from the pinned Playwright protocol, for playwright-webview."
+keywords = ["playwright", "protocol", "webview", "testing"]
+categories = ["development-tools::testing"]
+readme = "README.md"
+include = ["src/**/*.rs", "Cargo.toml", "README.md", "LICENSE", "NOTICE"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
