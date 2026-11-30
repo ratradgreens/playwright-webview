@@ -4,8 +4,8 @@ Unofficial community project. Not affiliated with or endorsed by Microsoft or th
 
 playwright-webview lets a native app expose its system webview to Playwright. You add a small Rust
 agent to a debug build of the app; it serves Playwright's own wire protocol on `127.0.0.1`, so the
-standard Playwright clients (JavaScript, Python, Java, .NET) connect with `webkit.connect()` and drive
-the page as if it were a browser Playwright had launched.
+standard Playwright clients connect with `webkit.connect()` and drive the page as if it were a browser
+Playwright had launched. The JavaScript, Python and Rust (`playwright-rs`) clients are tested.
 
 | Webview | Platform | Status |
 | --- | --- | --- |

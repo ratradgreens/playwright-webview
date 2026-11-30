@@ -1,0 +1,14 @@
+[package]
+name = "pwwv-client-smoke"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rust client smoke test for playwright-webview, using playwright-rs."
+license = "Apache-2.0"
+
+# Not part of the main workspace: playwright-rs downloads its Node driver at build time.
+[workspace]
+
+[dependencies]
+playwright-rs = "=0.21.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

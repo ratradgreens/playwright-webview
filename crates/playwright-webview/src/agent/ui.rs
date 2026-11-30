@@ -84,6 +84,8 @@ pub trait Backend {
     fn screenshot(&self, full_page: bool, clip: Option<[f64; 4]>, reply: Reply<Vec<u8>>);
     fn input(&self, ev: InputEvent);
     fn viewport(&self) -> (i32, i32);
+    /// Whether the main frame has a load in progress.
+    fn is_loading(&self) -> bool;
     fn set_viewport(&self, width: i32, height: i32);
     /// Adds a script that runs at document start in every new document of the main frame.
     fn add_init_script(&self, id: u64, source: &str);

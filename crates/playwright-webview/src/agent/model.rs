@@ -105,8 +105,9 @@ pub fn initial_objects(shared: &Shared, st: &super::PageState) -> Vec<String> {
     }
     v.push(create("", "Android", "android@1", "{}"));
     v.push(create("", "Electron", "electron@1", "{}"));
+    // Like Playwright's server, the pre-launched browser is a child of its BrowserType.
     v.push(create(
-        "",
+        &format!("browser-type@{}", shared.engine_name),
         "Browser",
         BROWSER,
         &format!(r#"{{"version":{},"name":"{}","browserName":"{}"}}"#, js(&shared.engine_version), shared.engine_name, shared.engine_name),

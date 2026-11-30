@@ -99,6 +99,9 @@ fn convert(r: Result<javascriptcore::Value, glib::Error>) -> Result<String, Brid
             let msg = e.message().to_string();
             if msg.contains("destroyed") || msg.contains("unload") || msg.contains("navigat") || msg.contains("Load request cancelled") {
                 Err(BridgeError::Navigated)
+            } else if msg.contains("no longer reachable") {
+                // WebKit collected the returned promise: nothing referenced its resolve function.
+                Err(BridgeError::Script("the returned promise was garbage-collected before it settled, so it can never resolve".into()))
             } else if e.matches(webkit2gtk::JavascriptError::ScriptFailed) {
                 Err(BridgeError::Script(msg))
             } else {

@@ -10,6 +10,7 @@ members = [
   "benches/size-probe",
   "tests/compile-fail",
 ]
+exclude = ["examples/clients/rust"]
 default-members = [
   "crates/playwright-webview",
   "crates/playwright-webview-bridge",

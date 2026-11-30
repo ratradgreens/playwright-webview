@@ -244,8 +244,18 @@ fn dispatch(shared: &Arc<Shared>, conn: &ConnHandle, raw: Vec<u8>) {
     match msg.method.as_str() {
         "__waitInfo__" | "__abort__" => return,
         "initialize" if msg.guid.is_empty() => {
+            // A client that connects while the app is still loading its first document would have its
+            // first command wiped out by that commit, so wait for it (bounded).
+            let mut st = shared.state.lock().unwrap();
+            if st.nav_seq == 0 && !st.closed {
+                drop(st);
+                let loading = shared.ui.get(|b| b.is_loading()).unwrap_or(false);
+                st = shared.state.lock().unwrap();
+                if loading {
+                    st = shared.cv.wait_timeout_while(st, Duration::from_secs(10), |s| s.nav_seq == 0 && !s.closed).unwrap().0;
+                }
+            }
             // Under the state lock, so no backend event is lost or sent before its objects exist.
-            let st = shared.state.lock().unwrap();
             for m in model::initial_objects(shared, &st) {
                 conn.send(m.into_bytes());
             }

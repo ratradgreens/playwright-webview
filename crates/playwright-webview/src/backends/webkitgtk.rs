@@ -32,6 +32,30 @@ struct WebKit {
     clock: Cell<u32>,
     focused: Cell<bool>,
     init_scripts: RefCell<Vec<(u64, UserScript)>>,
+    /// Replies of in-flight page calls. A new main-frame document fails them at once; WebKit itself
+    /// reports such calls only seconds later.
+    pending: RefCell<Vec<Slot>>,
+}
+
+type Slot = Rc<RefCell<Option<Reply<String>>>>;
+
+impl WebKit {
+    fn track(&self, reply: Reply<String>) -> Slot {
+        let slot = Rc::new(RefCell::new(Some(reply)));
+        let mut pending = self.pending.borrow_mut();
+        pending.retain(|s| s.borrow().is_some());
+        pending.push(slot.clone());
+        slot
+    }
+
+    fn fail_pending(&self) {
+        let slots: Vec<Slot> = self.pending.borrow_mut().drain(..).collect();
+        for s in slots {
+            if let Some(reply) = s.borrow_mut().take() {
+                reply(Err(bridge_err(BridgeError::Navigated)));
+            }
+        }
+    }
 }
 
 impl crate::Attachable for WebView {
@@ -75,6 +99,7 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
             clock: Cell::new(1),
             focused: Cell::new(false),
             init_scripts: RefCell::new(Vec::new()),
+            pending: RefCell::new(Vec::new()),
         });
         connect(&b, &ucm);
         ui::set_backend(b);
@@ -84,8 +109,14 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
 fn connect(b: &Rc<WebKit>, ucm: &webkit2gtk::UserContentManager) {
     let wv = &b.webview;
     let s = b.shared.clone();
+    let weak = Rc::downgrade(b);
     wv.connect_load_changed(move |wv, ev| match ev {
-        LoadEvent::Committed => s.on_backend_event(BackendEvent::Committed { url: wv.uri().map(|u| u.to_string()).unwrap_or_default() }),
+        LoadEvent::Committed => {
+            if let Some(b) = weak.upgrade() {
+                b.fail_pending();
+            }
+            s.on_backend_event(BackendEvent::Committed { url: wv.uri().map(|u| u.to_string()).unwrap_or_default() })
+        }
         LoadEvent::Finished => s.on_backend_event(BackendEvent::Load),
         _ => {}
     });
@@ -140,16 +171,24 @@ fn bridge_err(e: BridgeError) -> String {
 impl Backend for WebKit {
     fn call(&self, method: &str, args_json: &str, reply: Reply<String>) {
         let dbg = crate::agent::conn::debug().then(|| format!("{method} {}", &args_json[..args_json.len().min(200)]));
+        let slot = self.track(reply);
         self.bridge.call(method, args_json, move |r| {
             if let Some(d) = dbg {
                 eprintln!("[pwwv] call {d} -> {:?}", r.as_ref().map(|s| &s[..s.len().min(300)]));
             }
-            reply(r.map_err(bridge_err))
+            if let Some(reply) = slot.borrow_mut().take() {
+                reply(r.map_err(bridge_err));
+            }
         });
     }
 
     fn eval_main(&self, body: String, reply: Reply<String>) {
-        self.bridge.run_async(World::Main, body, move |r| reply(r.map_err(bridge_err)));
+        let slot = self.track(reply);
+        self.bridge.run_async(World::Main, body, move |r| {
+            if let Some(reply) = slot.borrow_mut().take() {
+                reply(r.map_err(bridge_err));
+            }
+        });
     }
 
     fn navigate(&self, url: &str) {
@@ -192,6 +231,10 @@ impl Backend for WebKit {
 
     fn viewport(&self) -> (i32, i32) {
         (self.webview.allocated_width(), self.webview.allocated_height())
+    }
+
+    fn is_loading(&self) -> bool {
+        self.webview.is_loading()
     }
 
     fn set_viewport(&self, width: i32, height: i32) {

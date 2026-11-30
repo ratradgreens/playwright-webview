@@ -38,8 +38,9 @@ npm i -D playwright-webview @playwright/test@1.65.1
 ```
 
 `playwright-webview` has no runtime dependencies. It needs Node.js 20 or newer and either
-`playwright-core` or `@playwright/test` at 1.65.x as a peer. Other client languages (Python, Java,
-.NET) need no extra package: they connect with `webkit.connect(endpoint)`.
+`playwright-core` or `@playwright/test` at 1.65.x as a peer. Other client languages need no extra
+package from this project: they connect with `webkit.connect(endpoint)`. See
+[compatibility](compatibility.md) for which clients are tested.
 
 ## Native addon (optional)
 
