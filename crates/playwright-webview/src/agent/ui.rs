@@ -1,0 +1,151 @@
+//! The UI-thread side: the backend trait every platform implements, and the dispatcher that hops
+//! from server threads to the UI thread.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::Instant;
+
+/// Completion callback. Always invoked on the UI thread.
+pub type Reply<T> = Box<dyn FnOnce(Result<T, String>) + 'static>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+/// Modifier bit flags, matching Playwright's order.
+pub mod modifiers {
+    pub const ALT: u32 = 1;
+    pub const CONTROL: u32 = 2;
+    pub const META: u32 = 4;
+    pub const SHIFT: u32 = 8;
+}
+
+/// A key as the platform layer needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyDef {
+    /// DOM `key` value, for example `"a"`, `"Enter"`, `"Shift"`.
+    pub key: String,
+    /// Text the key inserts, if any.
+    pub text: Option<String>,
+    /// Bit from [`modifiers`] when the key itself is a modifier.
+    pub modifier: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputEvent {
+    MouseMove { x: f64, y: f64, modifiers: u32 },
+    MouseDown { x: f64, y: f64, button: MouseButton, click_count: u32, modifiers: u32 },
+    MouseUp { x: f64, y: f64, button: MouseButton, click_count: u32, modifiers: u32 },
+    Wheel { x: f64, y: f64, dx: f64, dy: f64, modifiers: u32 },
+    KeyDown { key: KeyDef, modifiers: u32 },
+    KeyUp { key: KeyDef, modifiers: u32 },
+}
+
+/// Events the backend reports to the agent, on the UI thread.
+#[derive(Debug, Clone)]
+pub enum BackendEvent {
+    /// A new document was committed for the main frame.
+    Committed { url: String },
+    DomContentLoaded,
+    Load,
+    /// A navigation failed before commit.
+    NavigationFailed { url: String, error: String },
+    /// A raw JSON event from the page (console, page errors).
+    Page(String),
+    Dialog { kind: &'static str, message: String, default_value: String },
+    Closed,
+    Crashed,
+}
+
+/// What every platform backend provides. All methods run on the UI thread.
+pub trait Backend {
+    /// Calls a handler of the in-page script (isolated world) with JSON arguments.
+    fn call(&self, method: &str, args_json: &str, reply: Reply<String>);
+    /// Runs an async function body in the page's main world; the result is converted to a string.
+    fn eval_main(&self, body: String, reply: Reply<String>);
+    fn navigate(&self, url: &str);
+    fn reload(&self);
+    /// Goes back (-1) or forward (1). Returns false when there is no entry.
+    fn history(&self, delta: i32) -> bool;
+    /// Captures the viewport (or the full page) as PNG bytes.
+    fn screenshot(&self, full_page: bool, clip: Option<[f64; 4]>, reply: Reply<Vec<u8>>);
+    fn input(&self, ev: InputEvent);
+    fn viewport(&self) -> (i32, i32);
+    fn set_viewport(&self, width: i32, height: i32);
+    /// Adds a script that runs at document start in every new document of the main frame.
+    fn add_init_script(&self, source: &str);
+    /// Answers the open JavaScript dialog.
+    fn answer_dialog(&self, accept: bool, prompt_text: Option<String>);
+    fn close(&self);
+}
+
+thread_local! {
+    static BACKEND: RefCell<Option<Rc<dyn Backend>>> = const { RefCell::new(None) };
+}
+
+/// Installs the backend for this (UI) thread.
+pub fn set_backend(b: Rc<dyn Backend>) {
+    BACKEND.with(|cell| *cell.borrow_mut() = Some(b));
+}
+
+/// Posts closures to the UI thread.
+pub struct Ui {
+    invoke: Box<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>,
+}
+
+#[derive(Debug)]
+pub enum CallError {
+    Timeout,
+    Failed(String),
+    Gone,
+}
+
+impl Ui {
+    pub fn new(invoke: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static) -> Ui {
+        Ui { invoke: Box::new(invoke) }
+    }
+
+    /// Runs `f` on the UI thread with the backend. Does not wait.
+    pub fn run(&self, f: impl FnOnce(&dyn Backend) + Send + 'static) {
+        (self.invoke)(Box::new(move || {
+            let b = BACKEND.with(|cell| cell.borrow().clone());
+            if let Some(b) = b {
+                f(&*b);
+            }
+        }));
+    }
+
+    /// Runs an async backend operation on the UI thread and waits for its reply.
+    pub fn call<T: Send + 'static>(
+        &self,
+        deadline: Option<Instant>,
+        f: impl FnOnce(&dyn Backend, Reply<T>) + Send + 'static,
+    ) -> Result<T, CallError> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.run(move |b| {
+            f(
+                b,
+                Box::new(move |r| {
+                    let _ = tx.send(r);
+                }),
+            )
+        });
+        let r = match deadline {
+            Some(d) => rx.recv_timeout(d.saturating_duration_since(Instant::now())).map_err(|e| match e {
+                mpsc::RecvTimeoutError::Timeout => CallError::Timeout,
+                mpsc::RecvTimeoutError::Disconnected => CallError::Gone,
+            })?,
+            None => rx.recv().map_err(|_| CallError::Gone)?,
+        };
+        r.map_err(CallError::Failed)
+    }
+
+    /// Runs a synchronous getter on the UI thread and waits for it.
+    pub fn get<T: Send + 'static>(&self, f: impl FnOnce(&dyn Backend) -> T + Send + 'static) -> Result<T, CallError> {
+        self.call(None, move |b, reply: Reply<T>| reply(Ok(f(b))))
+    }
+}

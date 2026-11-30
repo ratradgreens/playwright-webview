@@ -1,0 +1,1039 @@
+//! Frame, Page, handle and dialog commands.
+//!
+//! Server behaviour ported from Playwright's server (frames, auto-waiting, retries, timeouts).
+//! Copyright (c) Microsoft Corporation, Apache-2.0. Modified by playwright-webview contributors:
+//! rewritten in Rust around a single page and an in-page script that does the waiting.
+
+use super::conn::{ConnHandle, Incoming};
+use super::handlers::{ProtoError, Reply};
+use super::keys::{key_def, split_combo};
+use super::ui::{CallError, InputEvent, KeyDef, MouseButton, modifiers};
+use super::{Shared, model};
+use base64::Engine;
+use playwright_webview_protocol as p;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+struct InputState {
+    x: f64,
+    y: f64,
+    modifiers: u32,
+    buttons: Vec<MouseButton>,
+}
+
+static INPUT: Mutex<InputState> =
+    Mutex::new(InputState { x: 0.0, y: 0.0, modifiers: 0, buttons: Vec::new() });
+
+/// Per-command context.
+struct Ctx<'a> {
+    shared: &'a Arc<Shared>,
+    conn: &'a ConnHandle,
+    msg: &'a Incoming,
+    deadline: Option<Instant>,
+    timeout_ms: f64,
+}
+
+impl<'a> Ctx<'a> {
+    fn new(shared: &'a Arc<Shared>, conn: &'a ConnHandle, msg: &'a Incoming) -> Ctx<'a> {
+        Ctx { shared, conn, msg, deadline: msg.deadline(), timeout_ms: msg.timeout_ms() }
+    }
+
+    fn params<T: DeserializeOwned>(&self) -> Result<T, ProtoError> {
+        serde_json::from_str(self.msg.params()).map_err(|e| ProtoError::new(format!("invalid params: {e}")))
+    }
+
+    /// Milliseconds left for in-page waits. 0 means no timeout.
+    fn remaining(&self) -> f64 {
+        match self.deadline {
+            None => 0.0,
+            Some(d) => (d.saturating_duration_since(Instant::now()).as_millis() as f64).max(1.0),
+        }
+    }
+
+    fn expired(&self) -> bool {
+        self.deadline.is_some_and(|d| Instant::now() >= d)
+    }
+
+    fn timeout_error(&self) -> ProtoError {
+        ProtoError::timeout(self.timeout_ms)
+    }
+
+    /// Calls the in-page script. Retries across navigations until the deadline.
+    fn page(&self, method: &'static str, mut args: Value) -> Result<Value, ProtoError> {
+        loop {
+            if self.shared.state.lock().unwrap().closed {
+                return Err(ProtoError::closed());
+            }
+            if self.expired() {
+                return Err(self.timeout_error());
+            }
+            args["timeout"] = json!(self.remaining());
+            let body = args.to_string();
+            let grace = self.deadline.map(|d| d + Duration::from_millis(2000));
+            match self.shared.ui.call(grace, move |b, reply| b.call(method, &body, reply)) {
+                Ok(s) => {
+                    let v: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
+                    if let Some(err) = v.get("error") {
+                        return Err(self.page_error(err, v.get("log")));
+                    }
+                    return Ok(v);
+                }
+                Err(CallError::Timeout) => return Err(self.timeout_error()),
+                Err(CallError::Gone) => return Err(ProtoError::closed()),
+                Err(CallError::Failed(e)) if is_navigation(&e) => {
+                    self.wait_until(|st| st.dcl || st.closed)?;
+                }
+                Err(CallError::Failed(e)) => return Err(ProtoError::new(e)),
+            }
+        }
+    }
+
+    fn page_error(&self, err: &Value, log: Option<&Value>) -> ProtoError {
+        let name = err.get("name").and_then(Value::as_str).unwrap_or("Error");
+        let message = err.get("message").and_then(Value::as_str).unwrap_or("error").to_string();
+        let log: Vec<String> = log
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let mut e = if name == "TimeoutError" { self.timeout_error() } else { ProtoError::new(message) };
+        e.log = log;
+        e
+    }
+
+    /// Waits on page state with the command deadline.
+    fn wait_until(&self, cond: impl Fn(&super::PageState) -> bool) -> Result<(), ProtoError> {
+        let mut st = self.shared.state.lock().unwrap();
+        loop {
+            if cond(&st) {
+                return Ok(());
+            }
+            match self.deadline {
+                None => st = self.shared.cv.wait(st).unwrap(),
+                Some(d) => {
+                    let now = Instant::now();
+                    if now >= d {
+                        return Err(self.timeout_error());
+                    }
+                    st = self.shared.cv.wait_timeout(st, d - now).unwrap().0;
+                }
+            }
+        }
+    }
+
+    fn send(&self, m: String) {
+        self.conn.send(m.into_bytes());
+    }
+}
+
+fn is_navigation(e: &str) -> bool {
+    e.contains("context was destroyed") || e.contains("navigation")
+}
+
+fn target(selector: &str, strict: Option<bool>) -> Value {
+    json!({ "selector": selector, "strict": strict.unwrap_or(false) })
+}
+
+fn handle_target(guid: &str) -> Value {
+    json!({ "handle": guid.rsplit('@').next().unwrap_or("0") })
+}
+
+fn ok() -> Reply {
+    Ok("{}".into())
+}
+
+fn value_reply(v: &Value) -> Reply {
+    Ok(json!({ "value": v.get("value").cloned().unwrap_or(Value::Null) }).to_string())
+}
+
+// ---------------------------------------------------------------- Frame
+
+pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -> Reply {
+    let c = Ctx::new(shared, conn, msg);
+    match m {
+        "goto" => {
+            let p: p::FrameGotoParams = c.params()?;
+            let url = p.url.clone();
+            navigate(&c, p.wait_until.as_deref(), &format!("navigating to \"{url}\""), move |b| b.navigate(&url))
+        }
+        "click" | "dblclick" | "tap" => {
+            let p: p::FrameClickParams = c.params()?;
+            let count = if m == "dblclick" { 2 } else { p.click_count.unwrap_or(1) as u32 };
+            let opts = ClickOpts {
+                button: button(p.button.as_deref()),
+                count,
+                delay: p.delay.unwrap_or(0.0),
+                modifiers: mods(&p.modifiers),
+                position: p.position.map(|p| (p.x, p.y)),
+                force: p.force.unwrap_or(false),
+                trial: p.trial.unwrap_or(false),
+            };
+            click(&c, target(&p.selector, p.strict), opts)
+        }
+        "hover" => {
+            let p: p::FrameHoverParams = c.params()?;
+            let pt = action_point(&c, target(&p.selector, p.strict), p.position.map(|p| (p.x, p.y)), p.force.unwrap_or(false), p.trial.unwrap_or(false))?;
+            if !p.trial.unwrap_or(false) {
+                mouse_move(&c, pt.0, pt.1, 1);
+                settle(&c);
+            }
+            ok()
+        }
+        "fill" => {
+            let p: p::FrameFillParams = c.params()?;
+            let mut t = target(&p.selector, p.strict);
+            t["value"] = json!(p.value);
+            t["force"] = json!(p.force.unwrap_or(false));
+            c.page("fill", t)?;
+            ok()
+        }
+        "focus" => {
+            let p: p::FrameFocusParams = c.params()?;
+            c.page("focus", target(&p.selector, p.strict))?;
+            ok()
+        }
+        "press" => {
+            let p: p::FramePressParams = c.params()?;
+            c.page("focus", target(&p.selector, p.strict))?;
+            press(&c, &p.key, p.delay.unwrap_or(0.0))?;
+            ok()
+        }
+        "type" => {
+            let p: p::FrameTypeParams = c.params()?;
+            c.page("focus", target(&p.selector, p.strict))?;
+            type_text(&c, &p.text, p.delay.unwrap_or(0.0))?;
+            ok()
+        }
+        "check" | "uncheck" => {
+            let p: p::FrameCheckParams = c.params()?;
+            set_checked(&c, target(&p.selector, p.strict), m == "check", p.position.map(|p| (p.x, p.y)), p.force.unwrap_or(false), p.trial.unwrap_or(false))
+        }
+        "setChecked" => {
+            let v: Value = c.params()?;
+            let sel = v["selector"].as_str().unwrap_or("");
+            let pos = v.get("position").and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
+            set_checked(&c, target(sel, v["strict"].as_bool()), v["checked"].as_bool().unwrap_or(true), pos, v["force"].as_bool().unwrap_or(false), v["trial"].as_bool().unwrap_or(false))
+        }
+        "selectOption" => {
+            let v: Value = c.params()?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            t["options"] = v.get("options").cloned().unwrap_or(json!([]));
+            t["force"] = v.get("force").cloned().unwrap_or(json!(false));
+            if v.get("elements").is_some_and(|e| e.as_array().is_some_and(|a| !a.is_empty())) {
+                return Err(ProtoError::unsupported("Frame", "selectOption with element handles"));
+            }
+            let r = c.page("selectOption", t)?;
+            Ok(json!({ "values": r.get("values").cloned().unwrap_or(json!([])) }).to_string())
+        }
+        "setInputFiles" => {
+            let v: Value = c.params()?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            t["payloads"] = input_files(&v)?;
+            c.page("setInputFiles", t)?;
+            ok()
+        }
+        "dispatchEvent" => {
+            let v: Value = c.params()?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            t["type"] = v["type"].clone();
+            t["eventInit"] = v.get("eventInit").and_then(|a| a.get("value")).cloned().unwrap_or(Value::Null);
+            c.page("dispatchEvent", t)?;
+            ok()
+        }
+        "dragAndDrop" => {
+            let v: Value = c.params()?;
+            let strict = v["strict"].as_bool();
+            let force = v["force"].as_bool().unwrap_or(false);
+            let pos = |k: &str| v.get(k).and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
+            let a = action_point(&c, target(v["source"].as_str().unwrap_or(""), strict), pos("sourcePosition"), force, false)?;
+            mouse_move(&c, a.0, a.1, 1);
+            mouse_button(&c, true, MouseButton::Left, 1);
+            let b = action_point(&c, target(v["target"].as_str().unwrap_or(""), strict), pos("targetPosition"), true, false)?;
+            mouse_move(&c, b.0, b.1, v["steps"].as_u64().unwrap_or(5).max(1) as u32);
+            mouse_button(&c, false, MouseButton::Left, 1);
+            settle(&c);
+            ok()
+        }
+        "textContent" | "innerText" | "innerHTML" | "getAttribute" | "inputValue" | "isVisible" | "isHidden"
+        | "isEnabled" | "isDisabled" | "isEditable" | "isChecked" => {
+            let v: Value = c.params()?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            t["op"] = json!(m);
+            t["name"] = v.get("name").cloned().unwrap_or(Value::Null);
+            let r = c.page("query", t)?;
+            if m == "textContent" || m == "getAttribute" {
+                return Ok(match r.get("value") {
+                    Some(Value::Null) | None => "{}".into(),
+                    Some(x) => json!({ "value": x }).to_string(),
+                });
+            }
+            value_reply(&r)
+        }
+        "queryCount" => {
+            let v: Value = c.params()?;
+            let r = c.page("query", json!({ "selector": v["selector"], "op": "count" }))?;
+            value_reply(&r)
+        }
+        "waitForSelector" => {
+            let v: Value = c.params()?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            let state = v["state"].as_str().unwrap_or("visible");
+            t["state"] = json!(state);
+            t["returnHandle"] = json!(!v["omitReturnValue"].as_bool().unwrap_or(false) && (state == "visible" || state == "attached"));
+            let r = c.page("waitForSelector", t)?;
+            if let Some(h) = r.get("handle").and_then(Value::as_u64) {
+                let guid = format!("element-handle@{h}");
+                let preview = r.get("preview").and_then(Value::as_str).unwrap_or("JSHandle@node");
+                c.send(model::create(model::FRAME, "ElementHandle", &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+                return Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#));
+            }
+            ok()
+        }
+        "waitForTimeout" => {
+            let p: p::FrameWaitForTimeoutParams = c.params()?;
+            std::thread::sleep(Duration::from_millis(p.wait_timeout.max(0.0) as u64));
+            ok()
+        }
+        "waitForFunction" => {
+            let v: Value = c.params()?;
+            wait_for_function(&c, &v)
+        }
+        "evaluateExpression" => {
+            let p: p::FrameEvaluateExpressionParams = c.params()?;
+            let r = evaluate(&c, &p.expression, p.is_function, &p.arg, None, true)?;
+            Ok(json!({ "value": r }).to_string())
+        }
+        "evaluateExpressionHandle" => {
+            let p: p::FrameEvaluateExpressionHandleParams = c.params()?;
+            let r = evaluate(&c, &p.expression, p.is_function, &p.arg, None, false)?;
+            Ok(json!({ "handle": { "guid": create_handle(&c, &r) } }).to_string())
+        }
+        "title" => {
+            let r = c.page("title", json!({}))?;
+            value_reply(&r)
+        }
+        "content" => {
+            let r = c.page("content", json!({}))?;
+            value_reply(&r)
+        }
+        "setContent" => {
+            let v: Value = c.params()?;
+            c.page("setContent", json!({ "html": v["html"] }))?;
+            ok()
+        }
+        "expect" => expect(&c),
+        "highlight" => ok(),
+        "addStyleTag" | "addScriptTag" => {
+            let v: Value = c.params()?;
+            let body = if m == "addStyleTag" {
+                format!("const s=document.createElement('style');s.textContent={};(document.head||document.documentElement).appendChild(s);", v["content"])
+            } else {
+                format!("const s=document.createElement('script');if({t})s.type={t};s.textContent={c};(document.head||document.documentElement).appendChild(s);", t = v["type"], c = v["content"])
+            };
+            if v.get("url").is_some_and(|u| u.is_string()) {
+                return Err(ProtoError::unsupported("Frame", &format!("{m} with url")));
+            }
+            eval_main(&c, body)?;
+            let r = c.page("lastElement", json!({}))?;
+            let h = r.get("handle").and_then(Value::as_u64).unwrap_or(0);
+            let guid = format!("element-handle@{h}");
+            c.send(model::create(model::FRAME, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+            Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#))
+        }
+        _ => Err(ProtoError::unsupported("Frame", m)),
+    }
+}
+
+fn navigate(c: &Ctx, wait_until: Option<&str>, what: &str, go: impl FnOnce(&dyn super::ui::Backend) + Send + 'static) -> Reply {
+    let before = c.shared.state.lock().unwrap().nav_seq;
+    c.shared.ui.run(go);
+    let wait = wait_until.unwrap_or("load").to_string();
+    let log = vec![what.to_string(), format!("  waiting until \"{wait}\"")];
+    c.wait_until(|st| st.nav_seq > before || st.closed).map_err(|e| e.with_log(log.clone()))?;
+    if let Some(err) = c.shared.state.lock().unwrap().last_nav_error.clone() {
+        return Err(ProtoError::new(err).with_log(log));
+    }
+    match wait.as_str() {
+        "commit" => {}
+        "domcontentloaded" => c.wait_until(|st| st.dcl || st.closed).map_err(|e| e.with_log(log.clone()))?,
+        _ => c.wait_until(|st| st.load || st.closed).map_err(|e| e.with_log(log.clone()))?,
+    }
+    if wait == "networkidle" {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    ok()
+}
+
+struct ClickOpts {
+    button: MouseButton,
+    count: u32,
+    delay: f64,
+    modifiers: u32,
+    position: Option<(f64, f64)>,
+    force: bool,
+    trial: bool,
+}
+
+fn button(b: Option<&str>) -> MouseButton {
+    match b {
+        Some("right") => MouseButton::Right,
+        Some("middle") => MouseButton::Middle,
+        _ => MouseButton::Left,
+    }
+}
+
+fn mods(list: &Option<Vec<String>>) -> u32 {
+    let mut m = 0;
+    for x in list.iter().flatten() {
+        m |= match x.as_str() {
+            "Alt" => modifiers::ALT,
+            "Control" => modifiers::CONTROL,
+            "Meta" => modifiers::META,
+            "Shift" => modifiers::SHIFT,
+            "ControlOrMeta" => {
+                if cfg!(target_os = "macos") {
+                    modifiers::META
+                } else {
+                    modifiers::CONTROL
+                }
+            }
+            _ => 0,
+        };
+    }
+    m
+}
+
+fn action_point(c: &Ctx, mut t: Value, position: Option<(f64, f64)>, force: bool, trial: bool) -> Result<(f64, f64), ProtoError> {
+    t["force"] = json!(force);
+    t["trial"] = json!(trial);
+    if let Some((x, y)) = position {
+        t["position"] = json!({ "x": x, "y": y });
+    }
+    let r = c.page("actionPoint", t)?;
+    Ok((r["x"].as_f64().unwrap_or(0.0), r["y"].as_f64().unwrap_or(0.0)))
+}
+
+fn click(c: &Ctx, t: Value, o: ClickOpts) -> Reply {
+    let (x, y) = action_point(c, t, o.position, o.force, o.trial)?;
+    if o.trial {
+        return ok();
+    }
+    with_modifiers(c, o.modifiers, |c| {
+        mouse_move(c, x, y, 1);
+        for i in 1..=o.count {
+            mouse_button(c, true, o.button, i);
+            if o.delay > 0.0 {
+                std::thread::sleep(Duration::from_millis(o.delay as u64));
+            }
+            mouse_button(c, false, o.button, i);
+        }
+    });
+    settle(c);
+    ok()
+}
+
+/// Presses extra modifiers around an action, as Playwright does for click({ modifiers }).
+fn with_modifiers(c: &Ctx, extra: u32, f: impl FnOnce(&Ctx)) {
+    let have = INPUT.lock().unwrap().modifiers;
+    let add = extra & !have;
+    let names = [(modifiers::ALT, "Alt"), (modifiers::CONTROL, "Control"), (modifiers::META, "Meta"), (modifiers::SHIFT, "Shift")];
+    for (bit, n) in names {
+        if add & bit != 0 {
+            key_event(c, true, &key_def(n, false).unwrap());
+        }
+    }
+    f(c);
+    for (bit, n) in names.iter().rev() {
+        if add & bit != 0 {
+            key_event(c, false, &key_def(n, false).unwrap());
+        }
+    }
+}
+
+/// Waits for queued input to reach the page (two animation frames in the page).
+fn settle(c: &Ctx) {
+    let _ = c.shared.ui.call(Some(Instant::now() + Duration::from_millis(1000)), |b, reply| b.call("raf", "{}", reply));
+}
+
+fn mouse_move(c: &Ctx, x: f64, y: f64, steps: u32) {
+    let (fx, fy, m) = {
+        let s = INPUT.lock().unwrap();
+        (s.x, s.y, s.modifiers)
+    };
+    let steps = steps.max(1);
+    for i in 1..=steps {
+        let t = i as f64 / steps as f64;
+        let (px, py) = (fx + (x - fx) * t, fy + (y - fy) * t);
+        c.shared.ui.run(move |b| b.input(InputEvent::MouseMove { x: px, y: py, modifiers: m }));
+    }
+    let mut s = INPUT.lock().unwrap();
+    s.x = x;
+    s.y = y;
+}
+
+fn mouse_button(c: &Ctx, down: bool, button: MouseButton, click_count: u32) {
+    let (x, y, m) = {
+        let mut s = INPUT.lock().unwrap();
+        if down {
+            s.buttons.push(button);
+        } else {
+            s.buttons.retain(|b| *b != button);
+        }
+        (s.x, s.y, s.modifiers)
+    };
+    c.shared.ui.run(move |b| {
+        b.input(if down {
+            InputEvent::MouseDown { x, y, button, click_count, modifiers: m }
+        } else {
+            InputEvent::MouseUp { x, y, button, click_count, modifiers: m }
+        })
+    });
+}
+
+fn key_event(c: &Ctx, down: bool, k: &KeyDef) {
+    let m = {
+        let mut s = INPUT.lock().unwrap();
+        if k.modifier != 0 {
+            if down {
+                s.modifiers |= k.modifier;
+            } else {
+                s.modifiers &= !k.modifier;
+            }
+        }
+        s.modifiers
+    };
+    let k = k.clone();
+    c.shared.ui.run(move |b| b.input(if down { InputEvent::KeyDown { key: k, modifiers: m } } else { InputEvent::KeyUp { key: k, modifiers: m } }));
+}
+
+fn resolve_key(name: &str) -> Result<KeyDef, ProtoError> {
+    let shift = INPUT.lock().unwrap().modifiers & modifiers::SHIFT != 0;
+    key_def(name, shift).ok_or_else(|| ProtoError::new(format!("Unknown key: \"{name}\"")))
+}
+
+fn press(c: &Ctx, combo: &str, delay: f64) -> Result<(), ProtoError> {
+    let parts = split_combo(combo);
+    let mut defs = Vec::new();
+    for (i, name) in parts.iter().enumerate() {
+        let d = resolve_key(name)?;
+        if i + 1 < parts.len() {
+            key_event(c, true, &d);
+        }
+        defs.push(d);
+    }
+    let main = defs.last().cloned().ok_or_else(|| ProtoError::new("Empty key"))?;
+    let main = resolve_key(parts.last().unwrap()).unwrap_or(main);
+    key_event(c, true, &main);
+    if delay > 0.0 {
+        std::thread::sleep(Duration::from_millis(delay as u64));
+    }
+    key_event(c, false, &main);
+    for d in defs[..defs.len() - 1].iter().rev() {
+        key_event(c, false, d);
+    }
+    settle(c);
+    Ok(())
+}
+
+fn type_text(c: &Ctx, text: &str, delay: f64) -> Result<(), ProtoError> {
+    for ch in text.chars() {
+        let name = match ch {
+            '\n' | '\r' => "Enter".to_string(),
+            c => c.to_string(),
+        };
+        let d = key_def(&name, false).unwrap_or(KeyDef { key: name.clone(), text: Some(name.clone()), modifier: 0 });
+        key_event(c, true, &d);
+        key_event(c, false, &d);
+        if delay > 0.0 {
+            std::thread::sleep(Duration::from_millis(delay as u64));
+        }
+    }
+    settle(c);
+    Ok(())
+}
+
+fn set_checked(c: &Ctx, t: Value, want: bool, position: Option<(f64, f64)>, force: bool, trial: bool) -> Reply {
+    let state = c.page("checkedState", t.clone())?;
+    if state["checked"].as_bool() == Some(want) {
+        return ok();
+    }
+    click(c, t.clone(), ClickOpts { button: MouseButton::Left, count: 1, delay: 0.0, modifiers: 0, position, force, trial })?;
+    if trial {
+        return ok();
+    }
+    let after = c.page("checkedState", t)?;
+    if after["checked"].as_bool() != Some(want) {
+        return Err(ProtoError::new("Clicking the checkbox did not change its state"));
+    }
+    ok()
+}
+
+fn input_files(v: &Value) -> Result<Value, ProtoError> {
+    if let Some(p) = v.get("payloads").and_then(Value::as_array) {
+        return Ok(Value::Array(p.clone()));
+    }
+    let mut out = Vec::new();
+    for path in v.get("localPaths").and_then(Value::as_array).into_iter().flatten() {
+        let path = path.as_str().unwrap_or("");
+        let bytes = std::fs::read(path).map_err(|e| ProtoError::new(format!("cannot read {path}: {e}")))?;
+        let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        out.push(json!({ "name": name, "buffer": base64::engine::general_purpose::STANDARD.encode(bytes) }));
+    }
+    if v.get("streams").is_some() || v.get("directoryStream").is_some() {
+        return Err(ProtoError::unsupported("Frame", "setInputFiles with streams"));
+    }
+    Ok(Value::Array(out))
+}
+
+fn expect(c: &Ctx) -> Reply {
+    let v: Value = c.params()?;
+    let mut args = v.clone();
+    args["expectedValue"] = v.get("expectedValue").and_then(|a| a.get("value")).cloned().unwrap_or(Value::Null);
+    let r = c.page("expect", args)?;
+    let matched = r["matches"].as_bool().unwrap_or(false);
+    let is_not = v["isNot"].as_bool().unwrap_or(false);
+    if matched != is_not {
+        return ok();
+    }
+    let mut details = json!({ "timedOut": r["timedOut"].as_bool().unwrap_or(true) });
+    if let Some(rv) = r.get("received") {
+        details["received"] = json!({ "value": rv });
+    }
+    if let Some(msg) = r.get("customErrorMessage") {
+        details["customErrorMessage"] = msg.clone();
+    }
+    let log: Vec<String> = r["log"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    Err(ProtoError {
+        name: "Error",
+        message: r["error"].as_str().unwrap_or("Expect failed").to_string(),
+        details: Some(details.to_string()),
+        log,
+    })
+}
+
+fn wait_for_function(c: &Ctx, v: &Value) -> Reply {
+    let expr = v["expression"].as_str().unwrap_or("");
+    let is_fn = v["isFunction"].as_bool();
+    let arg = v.get("arg").cloned().unwrap_or(json!({"value":{"v":"undefined"},"handles":[]}));
+    let polling = v["pollingInterval"].as_f64().unwrap_or(100.0).max(16.0);
+    loop {
+        let r = evaluate(c, expr, is_fn, &arg, None, false)?;
+        if truthy(&r) {
+            return Ok(json!({ "handle": { "guid": create_handle(c, &r) } }).to_string());
+        }
+        if c.expired() {
+            return Err(c.timeout_error());
+        }
+        std::thread::sleep(Duration::from_millis(polling as u64));
+    }
+}
+
+fn truthy(r: &Value) -> bool {
+    let v = r.get("value").unwrap_or(r);
+    if let Some(b) = v.get("b") {
+        return b.as_bool().unwrap_or(false);
+    }
+    if let Some(n) = v.get("n") {
+        return n.as_f64().is_some_and(|n| n != 0.0);
+    }
+    if let Some(s) = v.get("s") {
+        return s.as_str().is_some_and(|s| !s.is_empty());
+    }
+    if let Some(x) = v.get("v") {
+        return !matches!(x.as_str(), Some("null" | "undefined" | "NaN" | "-0"));
+    }
+    v.get("h").is_some() || v.get("o").is_some() || v.get("a").is_some() || v.get("d").is_some()
+}
+
+// ---------------------------------------------------------------- evaluate and handles
+
+/// Evaluates in the page's main world. Returns the serialized value (by value), or
+/// \`{"h":id,"preview":..,"element":bool,"value":..}\` when \`by_value\` is false.
+fn evaluate(c: &Ctx, expression: &str, is_function: Option<bool>, arg: &Value, this_handle: Option<&str>, by_value: bool) -> Result<Value, ProtoError> {
+    let handles: Vec<String> = arg
+        .get("handles")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|h| h.get("guid").and_then(Value::as_str).map(str::to_string)).collect())
+        .unwrap_or_default();
+    let ids: Vec<Value> = handles.iter().map(|g| handle_ref(g)).collect();
+    let value = arg.get("value").cloned().unwrap_or(json!({"v":"undefined"}));
+    let is_fn = is_function.unwrap_or_else(|| looks_like_function(expression));
+    let this = this_handle.map(handle_ref).unwrap_or(Value::Null);
+    let call = if is_fn {
+        format!(
+            "return await M.run(async (a)=>{{const f=(\n{expression}\n);return typeof f==='function'?await f.apply(null,a):f}},{value},{ids},{this},{by_value});",
+            ids = Value::Array(ids)
+        )
+    } else {
+        format!(
+            "return await M.run(async ()=>(0,eval)({expr}),{value},{ids},{this},{by_value});",
+            expr = model::js(expression),
+            ids = Value::Array(ids)
+        )
+    };
+    let body = format!("const M=globalThis.__pwwvMain||(()=>{{{}\n;return globalThis.__pwwvMain}})();{call}", MAIN_WORLD);
+    let s = eval_main(c, body)?;
+    let v: Value = serde_json::from_str(&s).map_err(|e| ProtoError::new(format!("bad evaluate result: {e}")))?;
+    if let Some(err) = v.get("error") {
+        let message = err.get("message").and_then(Value::as_str).unwrap_or("Error").to_string();
+        let name = err.get("name").and_then(Value::as_str).unwrap_or("Error").to_string();
+        let stack = err.get("stack").and_then(Value::as_str).unwrap_or("").to_string();
+        return Err(ProtoError::new(if stack.is_empty() { format!("{name}: {message}") } else { stack }));
+    }
+    Ok(v)
+}
+
+fn looks_like_function(e: &str) -> bool {
+    let t = e.trim_start();
+    t.starts_with("function") || t.starts_with("async ") || t.starts_with('(') && t.contains("=>") || {
+        let head: String = t.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+        !head.is_empty() && t[head.len()..].trim_start().starts_with("=>")
+    }
+}
+
+fn eval_main(c: &Ctx, body: String) -> Result<String, ProtoError> {
+    let grace = c.deadline.map(|d| d + Duration::from_millis(2000));
+    match c.shared.ui.call(grace, move |b, reply| b.eval_main(body, reply)) {
+        Ok(s) => Ok(s),
+        Err(CallError::Timeout) => Err(c.timeout_error()),
+        Err(CallError::Gone) => Err(ProtoError::closed()),
+        Err(CallError::Failed(e)) if is_navigation(&e) => {
+            Err(ProtoError::new("Execution context was destroyed, most likely because of a navigation"))
+        }
+        Err(CallError::Failed(e)) => Err(ProtoError::new(e)),
+    }
+}
+
+/// Main-world reference for a handle guid: \`{"m":id}\` for JS handles, \`{"e":id}\` for element handles.
+fn handle_ref(guid: &str) -> Value {
+    let id = guid.rsplit('@').next().unwrap_or("0");
+    if guid.starts_with("element-handle@") { json!({ "e": id }) } else { json!({ "m": id }) }
+}
+
+fn create_handle(c: &Ctx, r: &Value) -> String {
+    let id = r.get("h").map(|h| h.to_string()).unwrap_or_else(|| "0".into());
+    let preview = r.get("preview").and_then(Value::as_str).unwrap_or("JSHandle");
+    let is_el = r.get("element").and_then(Value::as_bool).unwrap_or(false);
+    let (ty, guid) = if is_el {
+        let eid = r.get("eid").map(|h| h.to_string()).unwrap_or(id.clone());
+        ("ElementHandle", format!("element-handle@{eid}"))
+    } else {
+        ("JSHandle", format!("handle@{id}"))
+    };
+    c.send(model::create(model::FRAME, ty, &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+    guid
+}
+
+pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -> Reply {
+    let c = Ctx::new(shared, conn, msg);
+    let guid = msg.guid.clone();
+    let is_el = guid.starts_with("element-handle@");
+    match m {
+        "dispose" => {
+            let r = handle_ref(&guid);
+            let _ = eval_main(&c, format!("const M=globalThis.__pwwvMain;if(M)M.dispose({r});return null;"));
+            if is_el {
+                let _ = c.page("disposeHandle", handle_target(&guid));
+            }
+            c.send(model::dispose(&guid));
+            ok()
+        }
+        "jsonValue" => {
+            let r = evaluate(&c, "(x) => x", Some(true), &json!({"value":{"h":0},"handles":[{"guid":guid}]}), None, true)?;
+            Ok(json!({ "value": r }).to_string())
+        }
+        "evaluateExpression" | "evaluateExpressionHandle" => {
+            let v: Value = c.params()?;
+            let mut handles = vec![json!({ "guid": guid })];
+            let mut arg_value = v.get("arg").and_then(|a| a.get("value")).cloned().unwrap_or(json!({"v":"undefined"}));
+            for h in v.get("arg").and_then(|a| a.get("handles")).and_then(Value::as_array).into_iter().flatten() {
+                handles.push(h.clone());
+            }
+            shift_handle_indexes(&mut arg_value);
+            let arg = json!({ "value": { "a": [ { "h": 0 }, arg_value ] }, "handles": handles });
+            let expr = v["expression"].as_str().unwrap_or("");
+            let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
+            let wrapped = if is_fn { format!("(h, a) => ({expr})(h, a)") } else { format!("(h) => ({expr})") };
+            let by_value = m == "evaluateExpression";
+            let r = evaluate(&c, &wrapped, Some(true), &arg, None, by_value)?;
+            if by_value {
+                Ok(json!({ "value": r }).to_string())
+            } else {
+                Ok(json!({ "handle": { "guid": create_handle(&c, &r) } }).to_string())
+            }
+        }
+        "getPropertyList" => Ok(r#"{"properties":[]}"#.into()),
+        "screenshot" if is_el => {
+            let r = c.page("boundingBox", handle_target(&guid))?;
+            let clip = [r["x"].as_f64().unwrap_or(0.0), r["y"].as_f64().unwrap_or(0.0), r["width"].as_f64().unwrap_or(0.0), r["height"].as_f64().unwrap_or(0.0)];
+            screenshot(&c, false, Some(clip))
+        }
+        "boundingBox" if is_el => {
+            let r = c.page("boundingBox", handle_target(&guid))?;
+            if r.get("x").is_none() {
+                return ok();
+            }
+            Ok(json!({ "value": { "x": r["x"], "y": r["y"], "width": r["width"], "height": r["height"] } }).to_string())
+        }
+        "click" | "dblclick" | "hover" | "tap" if is_el => {
+            let v: Value = c.params()?;
+            let count = if m == "dblclick" { 2 } else { v["clickCount"].as_u64().unwrap_or(1) as u32 };
+            let pos = v.get("position").and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
+            if m == "hover" {
+                let pt = action_point(&c, handle_target(&guid), pos, v["force"].as_bool().unwrap_or(false), false)?;
+                mouse_move(&c, pt.0, pt.1, 1);
+                return ok();
+            }
+            click(&c, handle_target(&guid), ClickOpts {
+                button: button(v["button"].as_str()),
+                count,
+                delay: v["delay"].as_f64().unwrap_or(0.0),
+                modifiers: 0,
+                position: pos,
+                force: v["force"].as_bool().unwrap_or(false),
+                trial: v["trial"].as_bool().unwrap_or(false),
+            })
+        }
+        "fill" if is_el => {
+            let v: Value = c.params()?;
+            let mut t = handle_target(&guid);
+            t["value"] = v["value"].clone();
+            c.page("fill", t)?;
+            ok()
+        }
+        "focus" | "scrollIntoViewIfNeeded" if is_el => {
+            c.page("focus", { let mut t = handle_target(&guid); t["scrollOnly"] = json!(m != "focus"); t })?;
+            ok()
+        }
+        "textContent" | "innerText" | "innerHTML" | "getAttribute" | "inputValue" | "isVisible" | "isHidden" | "isEnabled"
+        | "isDisabled" | "isEditable" | "isChecked" if is_el => {
+            let v: Value = c.params()?;
+            let mut t = handle_target(&guid);
+            t["op"] = json!(m);
+            t["name"] = v.get("name").cloned().unwrap_or(Value::Null);
+            let r = c.page("query", t)?;
+            if (m == "textContent" || m == "getAttribute") && r.get("value").is_none_or(Value::is_null) {
+                return ok();
+            }
+            value_reply(&r)
+        }
+        _ => Err(ProtoError::unsupported(if is_el { "ElementHandle" } else { "JSHandle" }, m)),
+    }
+}
+
+/// Shifts every \`{"h":n}\` index in a serialized value by one (the handle itself takes index 0).
+fn shift_handle_indexes(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if let Some(Value::Number(n)) = o.get("h") {
+                if let Some(i) = n.as_u64() {
+                    o.insert("h".into(), json!(i + 1));
+                    return;
+                }
+            }
+            for (_, x) in o.iter_mut() {
+                shift_handle_indexes(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(shift_handle_indexes),
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- Page
+
+pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -> Reply {
+    let c = Ctx::new(shared, conn, msg);
+    match m {
+        "screenshot" => {
+            let v: Value = c.params()?;
+            if v["type"].as_str().is_some_and(|t| t != "png") {
+                return Err(ProtoError::new(format!(
+                    "screenshot type \"{}\" is not supported on {} by playwright-webview; use png",
+                    v["type"].as_str().unwrap_or(""),
+                    super::handlers::platform()
+                )));
+            }
+            let clip = v.get("clip").and_then(|r| Some([r.get("x")?.as_f64()?, r.get("y")?.as_f64()?, r.get("width")?.as_f64()?, r.get("height")?.as_f64()?]));
+            screenshot(&c, v["fullPage"].as_bool().unwrap_or(false), clip)
+        }
+        "reload" => {
+            let v: Value = c.params()?;
+            navigate(&c, v["waitUntil"].as_str(), "reloading", |b| b.reload())
+        }
+        "goBack" | "goForward" => {
+            let v: Value = c.params()?;
+            let delta = if m == "goBack" { -1 } else { 1 };
+            let can = c.shared.ui.get(move |b| b.history(0) || true).unwrap_or(false);
+            let _ = can;
+            let before = c.shared.state.lock().unwrap().nav_seq;
+            let moved = c.shared.ui.get(move |b| b.history(delta)).unwrap_or(false);
+            if !moved {
+                return ok();
+            }
+            c.wait_until(|st| st.nav_seq > before || st.closed)?;
+            match v["waitUntil"].as_str().unwrap_or("load") {
+                "commit" => {}
+                "domcontentloaded" => c.wait_until(|st| st.dcl)?,
+                _ => c.wait_until(|st| st.load)?,
+            }
+            ok()
+        }
+        "keyboardDown" | "keyboardUp" => {
+            let v: Value = c.params()?;
+            let d = resolve_key(v["key"].as_str().unwrap_or(""))?;
+            key_event(&c, m == "keyboardDown", &d);
+            settle(&c);
+            ok()
+        }
+        "keyboardPress" => {
+            let v: Value = c.params()?;
+            press(&c, v["key"].as_str().unwrap_or(""), v["delay"].as_f64().unwrap_or(0.0))?;
+            ok()
+        }
+        "keyboardType" => {
+            let v: Value = c.params()?;
+            type_text(&c, v["text"].as_str().unwrap_or(""), v["delay"].as_f64().unwrap_or(0.0))?;
+            ok()
+        }
+        "keyboardInsertText" => {
+            let v: Value = c.params()?;
+            c.page("insertText", json!({ "text": v["text"] }))?;
+            ok()
+        }
+        "mouseMove" => {
+            let v: Value = c.params()?;
+            mouse_move(&c, v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0), v["steps"].as_u64().unwrap_or(1) as u32);
+            settle(&c);
+            ok()
+        }
+        "mouseDown" | "mouseUp" => {
+            let v: Value = c.params()?;
+            mouse_button(&c, m == "mouseDown", button(v["button"].as_str()), v["clickCount"].as_u64().unwrap_or(1) as u32);
+            settle(&c);
+            ok()
+        }
+        "mouseClick" => {
+            let v: Value = c.params()?;
+            let (x, y) = (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
+            let b = button(v["button"].as_str());
+            let count = v["clickCount"].as_u64().unwrap_or(1) as u32;
+            let delay = v["delay"].as_f64().unwrap_or(0.0);
+            mouse_move(&c, x, y, 1);
+            for i in 1..=count {
+                mouse_button(&c, true, b, i);
+                if delay > 0.0 {
+                    std::thread::sleep(Duration::from_millis(delay as u64));
+                }
+                mouse_button(&c, false, b, i);
+            }
+            settle(&c);
+            ok()
+        }
+        "mouseWheel" => {
+            let v: Value = c.params()?;
+            let (x, y, md) = {
+                let s = INPUT.lock().unwrap();
+                (s.x, s.y, s.modifiers)
+            };
+            let (dx, dy) = (v["deltaX"].as_f64().unwrap_or(0.0), v["deltaY"].as_f64().unwrap_or(0.0));
+            c.shared.ui.run(move |b| b.input(InputEvent::Wheel { x, y, dx, dy, modifiers: md }));
+            settle(&c);
+            ok()
+        }
+        "setViewportSize" => {
+            let v: Value = c.params()?;
+            let w = v["viewportSize"]["width"].as_i64().unwrap_or(800) as i32;
+            let h = v["viewportSize"]["height"].as_i64().unwrap_or(600) as i32;
+            c.shared.ui.run(move |b| b.set_viewport(w, h));
+            c.shared.state.lock().unwrap().viewport = (w, h);
+            settle(&c);
+            ok()
+        }
+        "close" => {
+            c.shared.ui.run(|b| b.close());
+            ok()
+        }
+        "addInitScript" => add_init_script(shared, msg),
+        "bringToFront" | "requestGC" | "updateSubscription" => ok(),
+        "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => ok(),
+        _ => Err(ProtoError::unsupported("Page", m)),
+    }
+}
+
+fn screenshot(c: &Ctx, full: bool, clip: Option<[f64; 4]>) -> Reply {
+    let png = match c.shared.ui.call(c.deadline, move |b, reply| b.screenshot(full, clip, reply)) {
+        Ok(p) => p,
+        Err(CallError::Timeout) => return Err(c.timeout_error()),
+        Err(CallError::Failed(e)) => return Err(ProtoError::new(e)),
+        Err(CallError::Gone) => return Err(ProtoError::closed()),
+    };
+    let mut out = String::with_capacity(png.len() * 4 / 3 + 24);
+    out.push_str(r#"{"binary":""#);
+    base64::engine::general_purpose::STANDARD.encode_string(&png, &mut out);
+    out.push_str("\"}");
+    Ok(out)
+}
+
+pub fn add_init_script(shared: &Arc<Shared>, msg: &Incoming) -> Reply {
+    let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+    let src = v["source"].as_str().unwrap_or("").to_string();
+    shared.ui.run(move |b| b.add_init_script(&src));
+    Ok(r#"{}"#.into())
+}
+
+pub fn dialog(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
+    let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+    let accept = m == "accept";
+    let text = v["promptText"].as_str().map(str::to_string);
+    match m {
+        "accept" | "dismiss" => {
+            shared.ui.run(move |b| b.answer_dialog(accept, text));
+            shared.state.lock().unwrap().dialogs.pop_front();
+            Ok("{}".into())
+        }
+        _ => Err(ProtoError::unsupported("Dialog", m)),
+    }
+}
+
+/// Main-world helper: evaluation, value serialization (Playwright's SerializedValue format) and
+/// JS handles. Kept small because it is sent with each evaluate call until installed.
+const MAIN_WORLD: &str = include_str!("main_world.js");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_functions() {
+        assert!(looks_like_function("() => 1"));
+        assert!(looks_like_function("async () => 1"));
+        assert!(looks_like_function("x => x"));
+        assert!(looks_like_function("function f() {}"));
+        assert!(!looks_like_function("1 + 2"));
+        assert!(!looks_like_function("document.title"));
+    }
+
+    #[test]
+    fn truthiness() {
+        assert!(truthy(&json!({"b": true})));
+        assert!(!truthy(&json!({"v": "null"})));
+        assert!(truthy(&json!({"value": {"n": 2}})));
+        assert!(!truthy(&json!({"s": ""})));
+    }
+
+    #[test]
+    fn shifts_handles() {
+        let mut v = json!({"a": [{"h": 0}, {"o": [{"k": "x", "v": {"h": 1}}]}]});
+        shift_handle_indexes(&mut v);
+        assert_eq!(v, json!({"a": [{"h": 1}, {"o": [{"k": "x", "v": {"h": 2}}]}]}));
+    }
+
+    #[test]
+    fn modifiers_parse() {
+        assert_eq!(mods(&Some(vec!["Shift".into(), "Alt".into()])), modifiers::SHIFT | modifiers::ALT);
+        assert_eq!(mods(&None), 0);
+    }
+}

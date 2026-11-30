@@ -1,0 +1,11 @@
+[package]
+name = "playwright-webview-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Node addon (napi-rs) for the playwright-webview npm package."
+
+[lib]
+path = "src/lib.rs"

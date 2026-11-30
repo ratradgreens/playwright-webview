@@ -1,0 +1,69 @@
+[package]
+name = "playwright-webview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "Playwright for native apps: an embedded agent that lets any Playwright client drive the app's system webview."
+keywords = ["playwright", "webview", "testing", "automation", "e2e"]
+categories = ["development-tools::testing", "gui"]
+readme = "README.md"
+include = ["src/**/*.rs", "assets/injected.min.js", "Cargo.toml", "README.md", "LICENSE", "NOTICE"]
+
+[features]
+default = []
+# Opens the automation server. Off by default. Refused in release builds unless allow-release-builds is set.
+automation = [
+  "dep:serde",
+  "dep:serde_json",
+  "dep:tungstenite",
+  "dep:getrandom",
+  "dep:base64",
+  "dep:playwright-webview-protocol",
+  "dep:playwright-webview-bridge",
+]
+allow-release-builds = []
+# Accept a wry::WebView in attach(). Selects the system webview backend for the target OS.
+wry = ["dep:wry", "webkitgtk"]
+webkitgtk = [
+  "dep:webkit2gtk",
+  "dep:gtk",
+  "dep:glib",
+  "dep:gdk-sys",
+  "dep:gtk-sys",
+  "dep:glib-sys",
+  "dep:gobject-sys",
+  "dep:cairo-rs",
+  "dep:javascriptcore",
+  "playwright-webview-bridge?/webkitgtk",
+]
+webview2 = []
+wkwebview = []
+android = []
+
+[dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tungstenite = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+playwright-webview-protocol = { workspace = true, optional = true }
+playwright-webview-bridge = { workspace = true, optional = true }
+wry = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { workspace = true, optional = true }
+gtk = { workspace = true, optional = true }
+glib = { workspace = true, optional = true }
+gdk-sys = { workspace = true, optional = true }
+gtk-sys = { workspace = true, optional = true }
+glib-sys = { workspace = true, optional = true }
+gobject-sys = { workspace = true, optional = true }
+cairo-rs = { workspace = true, optional = true }
+javascriptcore = { workspace = true, optional = true }
+
+[package.metadata.docs.rs]
+features = ["automation", "webkitgtk"]
