@@ -1,0 +1,104 @@
+# playwright-webview
+
+Unofficial community project. Not affiliated with or endorsed by Microsoft or the Playwright team.
+
+playwright-webview lets a native app expose its system webview to Playwright. You add a small Rust
+agent to a debug build of the app; it serves Playwright's own wire protocol on `127.0.0.1`, so the
+standard Playwright clients (JavaScript, Python, Java, .NET) connect with `webkit.connect()` and drive
+the page as if it were a browser Playwright had launched.
+
+| Webview | Platform | Status |
+| --- | --- | --- |
+| WebKitGTK 4.1 | Linux | Works (Phase 1) |
+| WebView2 | Windows | Planned |
+| Android WebView | Android | Planned |
+| WKWebView | macOS | Planned |
+| WKWebView | iOS | Planned |
+
+Pinned Playwright version: **1.65.1**. See [docs/compatibility.md](docs/compatibility.md).
+
+## Rust side
+
+```toml
+[dependencies]
+playwright-webview = { version = "0.1", features = ["wry"] }
+
+[features]
+# Turn the agent on for debug and test builds only.
+e2e = ["playwright-webview/automation"]
+```
+
+```rust
+let webview = WebViewBuilder::new().with_url("app://index.html").build_gtk(vbox)?;
+let _agent = playwright_webview::attach(&webview)?;
+```
+
+With `automation` off, `attach` is an empty function and the agent adds 0 bytes. With it on, the agent
+starts only when the environment variable `PLAYWRIGHT_WEBVIEW=1` is set, and prints one line:
+
+```
+PLAYWRIGHT_WEBVIEW_ENDPOINT=ws://127.0.0.1:PORT/TOKEN
+```
+
+The same line is written to the file named by `PLAYWRIGHT_WEBVIEW_ENDPOINT_FILE` when that is set.
+
+Backends can also be attached directly: a `webkit2gtk::WebView` implements the same trait with the
+`webkitgtk` feature.
+
+## Test side
+
+```ts
+import { test, expect, webkit } from '@playwright/test';
+
+test('click', async () => {
+  const browser = await webkit.connect(endpoint);
+  const page = browser.contexts()[0].pages()[0];
+  await page.getByRole('button', { name: 'go' }).click();
+  await expect(page.getByRole('button')).toHaveText('clicked');
+});
+```
+
+`examples/e2e/tests/app.ts` shows how to start the app and read the endpoint. The npm package
+`playwright-webview` will wrap this as `launchApp()` and a test fixture.
+
+## What works
+
+Navigation, locators (CSS, text, role, label, test id, XPath, `>>` chains and filters), actions (click,
+fill, press, type, check, select, hover, drag, file inputs), web-first assertions (`expect` with
+auto-retry), `evaluate` and handles, keyboard and mouse, screenshots (PNG), dialogs, console and page
+errors, history, `setContent`, `addInitScript`. Commands that a webview cannot support (new pages,
+contexts, tracing, network interception) return a clear error naming the platform. See
+[docs/platform-support.md](docs/platform-support.md).
+
+## Security
+
+- The `automation` feature is off by default.
+- Release builds with `automation` fail to compile unless `allow-release-builds` is also set.
+- The server binds to `127.0.0.1` only and requires a random 128-bit token in the URL.
+- It starts only when `PLAYWRIGHT_WEBVIEW=1` is set.
+- One client at a time; a second connection is refused.
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## Size and speed
+
+| Budget | Limit | Measured |
+| --- | --- | --- |
+| Added to a stripped release binary, automation on | 1.5 MB | 0.62 MB (Linux x64) |
+| Added with automation off | 0 bytes | 0 bytes |
+| In-page script, minified | 40 KB | 30.8 KB |
+| In-page script, gzip | 15 KB | 11.0 KB |
+| Connect to ready | 30 ms | about 30 ms |
+
+## Repository
+
+- `crates/playwright-webview`: the agent.
+- `crates/playwright-webview-bridge`: generic host-to-page bridge (usable without Playwright).
+- `crates/playwright-webview-protocol`: protocol types generated from Playwright's `protocol.yml`.
+- `injected/`: the in-page script (TypeScript, built with esbuild).
+- `examples/`: a minimal wry app and the end-to-end tests.
+- `docs/`: architecture, compatibility, dependencies, platform support, publishing.
+
+## License
+
+Apache-2.0. Parts are adapted from Playwright, Copyright (c) Microsoft Corporation. See [NOTICE](NOTICE).
