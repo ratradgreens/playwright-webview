@@ -1,0 +1,17 @@
+[package]
+name = "wry-minimal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Smallest wry app with playwright-webview attached."
+
+[features]
+default = ["automation"]
+automation = ["playwright-webview/automation"]
+
+[dependencies]
+playwright-webview = { path = "../../crates/playwright-webview", features = ["wry"] }
+wry = { workspace = true }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
