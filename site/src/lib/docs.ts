@@ -16,6 +16,8 @@ export const docs = [
   { slug: 'compatibility', title: 'Compatibility' },
   { slug: 'troubleshooting', title: 'Troubleshooting' },
   { slug: 'architecture', title: 'Architecture' },
+  { slug: 'testing', title: 'Testing' },
+  { slug: 'testing-vms', title: 'Testing in VMs' },
   { slug: 'dependencies', title: 'Dependencies' },
   { slug: 'publishing', title: 'Publishing' },
 ] as const;

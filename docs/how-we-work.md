@@ -35,8 +35,9 @@ the pull request.
   runner drives it, including the Phase 1 acceptance test unmodified.
 - A compile-fail test that a release build with `automation` and without `allow-release-builds` is
   refused.
-- Clean-machine checks in virtual machines with quickemu, so install instructions are tested on the
-  distributions they name.
+- macOS and Windows checks in quickemu virtual machines on a Linux host
+  ([Testing in virtual machines](testing-vms.md)).
+- Details for each suite: [Testing](testing.md).
 
 ## Releases
 

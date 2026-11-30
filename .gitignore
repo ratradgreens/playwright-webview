@@ -12,9 +12,7 @@ dist/
 .npmrc
 .env
 # quickemu VM images and state
-vm/*.qcow2
-vm/*.iso
-vm/*/
+/vm/
 *.qcow2
 *.iso
 *.img

@@ -15,6 +15,9 @@ scripts/check.sh   # format, clippy, unit tests, injected script build and size
 scripts/test.sh    # end-to-end tests under Xvfb
 ```
 
+`scripts/hooks.sh` runs the quick checks on commit and `check.sh` on push. [Testing](docs/testing.md)
+lists every suite, and [scripts/README.md](scripts/README.md) every script.
+
 ## Ground rules
 
 - Read the Playwright source for behaviour rather than guessing, and record what you learn in

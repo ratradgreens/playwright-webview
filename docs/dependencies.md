@@ -16,3 +16,15 @@ for each webview. Anything else needs an entry here with the reason.
 
 The Node package has no runtime dependencies. `playwright-core` is a peer dependency pinned to the
 supported version.
+
+## Development only
+
+These are never shipped to users of the crates or the npm package.
+
+| Package | Used by | Why |
+| --- | --- | --- |
+| esbuild, typescript | `injected` | Building and type-checking the in-page script. |
+| vitest, happy-dom | `injected` | Unit tests of the selector engine and accessibility code in a small DOM, without a browser. |
+| yaml | `scripts/gen-protocol.mjs` | Reading Playwright's `protocol.yml`. |
+| @playwright/test | `examples/e2e` | The end-to-end specs, run with the official test runner. |
+| samply, cargo-bloat, cargo-llvm-lines | `scripts/profile.sh`, `scripts/bloat.sh` | Optional; installed by hand with `cargo install --locked`. |

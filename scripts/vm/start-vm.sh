@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Starts a test VM headless (SHOW=1 opens a window) with SSH forwarded to 127.0.0.1.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+usage() {
+  echo "Usage: [SHOW=1] scripts/vm/start-vm.sh <macos|windows>"
+  echo "Runs quickemu without a display unless SHOW=1, and prints the ssh command."
+}
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" || $# -lt 1 ]] && { usage; exit 0; }
+need_quickemu
+os="$1"; name="$(vm_name "$os")"; port="$(vm_port "$os")"
+cd "$VM_DIR"
+[[ -f "$name.conf" ]] || die "$VM_DIR/$name.conf not found; run scripts/vm/create-vms.sh $os first"
+display=none; [[ "${SHOW:-}" == 1 ]] && display=sdl
+quickemu --vm "$name.conf" --display "$display" --ssh-port "$port"
+ok "$name is starting"
+# QEMU's user-mode forward listens on every interface; say so when the LAN could reach it.
+sleep 1
+if command -v ss >/dev/null && ss -Hltn "sport = :$port" | awk '{print $4}' | grep -qvE '^(127\.0\.0\.1|\[::1\]):'; then
+  warn "port $port is open on all interfaces; to keep it local:"
+  warn "  sudo firewall-cmd --add-rich-rule='rule family=ipv4 port port=$port protocol=tcp reject' (add --permanent to keep it)"
+fi
+echo "ssh: ssh -p $port $(vm_user "$os")@127.0.0.1"
+echo "stop: scripts/vm/stop-vm.sh $os"
