@@ -29,6 +29,8 @@ pub struct PageState {
     pub load: bool,
     /// Incremented on every committed main-frame document.
     pub nav_seq: u64,
+    /// `nav_seq + 1` when the main-world helper is installed and listening for this document; 0 when not.
+    pub main_ready: u64,
     pub last_nav_error: Option<String>,
     pub closed: bool,
     pub crashed: bool,

@@ -35,6 +35,15 @@ See [Platform support](platform-support.md).
 Run `npx playwright-webview doctor` to see where it looked, then either install the platform package
 or run `npx playwright-webview build`.
 
+## Memory grows during a long test run
+
+Each `fill`, `type` or `insertText` is one undo step, and WebKit keeps the undo history for the life
+of the webview, also across navigations and `setContent`. Measured on WebKitGTK 2.50 with no agent
+involved, a step costs about 5 KB, mostly in the web process. A suite with a few hundred fills adds a
+few MB; a run with tens of thousands adds hundreds. The test fixture starts one app per worker, so
+splitting a very long run over more test files and workers, or restarting the app with a new
+`app` fixture scope, bounds it. The agent's own memory does not grow; `scripts/soak.sh` checks that.
+
 ## Seeing what happens
 
 Set `PLAYWRIGHT_WEBVIEW_DEBUG=1` for the app. Every protocol message and bridge call is printed to

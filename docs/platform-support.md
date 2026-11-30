@@ -13,8 +13,9 @@ no way to do it; the command returns an error that names the platform.
 | Actions: click, fill, press, type, check, select, hover, drag | Works | Planned | Planned | Planned | Planned |
 | File inputs (`setInputFiles`) | Works | Planned | Planned | Planned | Planned |
 | `expect` matchers with auto-retry | Works | Planned | Planned | Planned | Planned |
-| `evaluate`, `evaluateHandle`, element handles | Works | Planned | Planned | Planned | Planned |
+| `evaluate`, `evaluateHandle`, element handles, `page.$`, `page.$$` | Works | Planned | Planned | Planned | Planned |
 | Keyboard and mouse | Works | Planned | Planned | Planned | Planned |
+| Undo and redo with `Control+Z` / `Control+Shift+Z` | Not yet | Planned | Planned | Planned | Planned |
 | Screenshots of page and elements (PNG) | Works | Planned | Planned | Planned | Planned |
 | Screenshots as JPEG | Not yet | Planned | Planned | Planned | Planned |
 | Dialogs (`alert`, `confirm`, `prompt`) | Works | Planned | Planned | Planned | Planned |
@@ -44,3 +45,7 @@ How some rows work on WebKitGTK:
 | Network interception on WebKitGTK and WKWebView | These webviews have no API to pause and change requests. WebView2 and Android have one. |
 
 On platforms without a backend, `attach()` returns `Error::Unsupported`.
+
+On WebKitGTK, `keyboard.press('Control+Z')` does not undo yet, although other editing keys (arrows,
+Backspace, Delete, `Control+A`, `Shift+Home`) work. `page.evaluate(() => document.execCommand('undo'))`
+undoes the last edit in the meantime.

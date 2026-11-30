@@ -308,8 +308,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let v: Value = c.params()?;
             let all = m == "evalOnSelectorAll";
             let selector = v["selector"].as_str().unwrap_or("");
-            // The main-world helper must exist before elements are shared into it.
-            eval_main(&c, format!("if(!globalThis.__pwwvMain){{{MAIN_WORLD}\n}}return null;"))?;
+            ensure_main(&c)?;
             let mut t = target(selector, v["strict"].as_bool());
             t["all"] = json!(all);
             let r = c.page("queryHandles", t)?;
@@ -328,13 +327,11 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
             let wrapped = if is_fn { format!("(__pwwvP) => ({expr})(__pwwvP[0], __pwwvP[1])") } else { format!("(__pwwvP) => ({expr})") };
             let r = evaluate(&c, &wrapped, Some(true), &arg, None, true);
-            let refs: Vec<Value> = ids.iter().map(|id| json!({ "e": id.to_string() })).collect();
-            let _ = eval_main(
-                &c,
-                format!("const M=globalThis.__pwwvMain;if(M)for(const r of {})M.dispose(r);return null;", Value::Array(refs)),
-            );
-            for id in &ids {
-                let _ = c.page("disposeHandle", json!({ "handle": id.to_string() }));
+            // The ids were made for this call alone; release them in both worlds.
+            if !ids.is_empty() {
+                let refs: Vec<Value> = ids.iter().map(|id| json!({ "e": id.to_string() })).collect();
+                let _ = eval_main_args(&c, DISPOSE_MAIN.into(), Value::Array(refs).to_string());
+                let _ = c.page("disposeHandle", json!({ "handles": ids }));
             }
             Ok(json!({ "value": r? }).to_string())
         }
@@ -343,12 +340,42 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let r = c.page("query", json!({ "selector": v["selector"], "op": "count" }))?;
             value_reply(&r)
         }
+        "querySelector" | "querySelectorAll" => {
+            let v: Value = c.params()?;
+            let all = m == "querySelectorAll";
+            ensure_main(&c)?;
+            let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
+            t["all"] = json!(all);
+            let r = c.page("queryHandles", t)?;
+            let guids: Vec<String> = r["handles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .map(|id| {
+                    let guid = format!("element-handle@{id}");
+                    c.send(model::create(model::FRAME, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+                    guid
+                })
+                .collect();
+            Ok(if all {
+                json!({ "elements": guids.iter().map(|g| json!({ "guid": g })).collect::<Vec<_>>() }).to_string()
+            } else {
+                match guids.first() {
+                    Some(g) => json!({ "element": { "guid": g } }).to_string(),
+                    None => "{}".into(),
+                }
+            })
+        }
         "waitForSelector" => {
             let v: Value = c.params()?;
             let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
             let state = v["state"].as_str().unwrap_or("visible");
             t["state"] = json!(state);
             t["returnHandle"] = json!(!v["omitReturnValue"].as_bool().unwrap_or(false) && (state == "visible" || state == "attached"));
+            if t["returnHandle"] == json!(true) {
+                ensure_main(&c)?;
+            }
             let r = c.page("waitForSelector", t)?;
             if let Some(h) = r.get("handle").and_then(Value::as_u64) {
                 let guid = format!("element-handle@{h}");
@@ -388,6 +415,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         "setContent" => {
             let v: Value = c.params()?;
             c.page("setContent", json!({ "html": v["html"] }))?;
+            // document.open() erased the main-world hand-off listener as well.
+            c.shared.state.lock().unwrap().main_ready = 0;
             ok()
         }
         "expect" => expect(&c),
@@ -395,21 +424,17 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         "addStyleTag" | "addScriptTag" => {
             let v: Value = c.params()?;
             let body = if m == "addStyleTag" {
-                format!(
-                    "const s=document.createElement('style');s.textContent={};(document.head||document.documentElement).appendChild(s);",
-                    v["content"]
-                )
+                "const a=JSON.parse(__pwwvArgs),s=document.createElement('style');s.textContent=a.c;\
+                 (document.head||document.documentElement).appendChild(s);return null;"
             } else {
-                format!(
-                    "const s=document.createElement('script');if({t})s.type={t};s.textContent={c};(document.head||document.documentElement).appendChild(s);",
-                    t = v["type"],
-                    c = v["content"]
-                )
+                "const a=JSON.parse(__pwwvArgs),s=document.createElement('script');if(a.t)s.type=a.t;s.textContent=a.c;\
+                 (document.head||document.documentElement).appendChild(s);return null;"
             };
             if v.get("url").is_some_and(|u| u.is_string()) {
                 return Err(ProtoError::unsupported("Frame", &format!("{m} with url")));
             }
-            eval_main(&c, body)?;
+            eval_main_args(&c, body.into(), json!({ "c": v["content"], "t": v["type"] }).to_string())?;
+            ensure_main(&c)?;
             let r = c.page("lastElement", json!({}))?;
             let h = r.get("handle").and_then(Value::as_u64).unwrap_or(0);
             let guid = format!("element-handle@{h}");
@@ -789,20 +814,26 @@ fn evaluate(
     let value = arg.get("value").cloned().unwrap_or(json!({"v":"undefined"}));
     let is_fn = is_function.unwrap_or_else(|| looks_like_function(expression));
     let this = this_handle.map(handle_ref).unwrap_or(Value::Null);
-    let call = if is_fn {
+    // The source depends only on the expression; values and handle ids travel in `__pwwvArgs`, so
+    // the engine compiles each expression once instead of keeping a new function for every call.
+    let f = if is_fn {
         format!(
-            "return await __pwwvM.run(async (__pwwvA)=>{{const __pwwvF=(\n{expression}\n);return typeof __pwwvF==='function'?await __pwwvF.apply(null,__pwwvA):__pwwvF}},{value},{ids},{this},{by_value});",
-            ids = Value::Array(ids)
+            "async (__pwwvA)=>{{const __pwwvF=(\n{expression}\n);return typeof __pwwvF==='function'?await __pwwvF.apply(null,__pwwvA):__pwwvF}}"
         )
     } else {
-        format!(
-            "return await __pwwvM.run(async ()=>(0,eval)({expr}),{value},{ids},{this},{by_value});",
-            expr = model::js(expression),
-            ids = Value::Array(ids)
-        )
+        format!("async ()=>(0,eval)({})", model::js(expression))
     };
-    let body = format!("const __pwwvM=globalThis.__pwwvMain||(()=>{{{}\n;return globalThis.__pwwvMain}})();{call}", MAIN_WORLD);
-    let s = eval_main(c, body)?;
+    let body = format!(
+        "const __pwwvM=globalThis.__pwwvMain;if(!__pwwvM)return \"\\u0001pwwv:nomain\";\
+         const __pwwvP=JSON.parse(__pwwvArgs);return await __pwwvM.run({f},__pwwvP.v,__pwwvP.i,__pwwvP.t,__pwwvP.b);"
+    );
+    let args = json!({ "v": value, "i": ids, "t": this, "b": by_value }).to_string();
+    let mut s = eval_main_args(c, body.clone(), args.clone())?;
+    if s == "\u{1}pwwv:nomain" {
+        c.shared.state.lock().unwrap().main_ready = 0;
+        ensure_main(c)?;
+        s = eval_main_args(c, body, args)?;
+    }
     let v: Value = serde_json::from_str(&s).map_err(|e| ProtoError::new(format!("bad evaluate result: {e}")))?;
     if let Some(err) = v.get("error") {
         let message = err.get("message").and_then(Value::as_str).unwrap_or("Error").to_string();
@@ -827,9 +858,32 @@ fn looks_like_function(e: &str) -> bool {
     }
 }
 
+/// Installs the main-world helper and its element hand-off listener before the isolated world shares
+/// an element; an element registered before that would never reach the main world. Cached per document.
+fn ensure_main(c: &Ctx) -> Result<(), ProtoError> {
+    let seq = {
+        let st = c.shared.state.lock().unwrap();
+        if st.main_ready == st.nav_seq + 1 {
+            return Ok(());
+        }
+        st.nav_seq
+    };
+    eval_main(c, format!("if(!globalThis.__pwwvMain){{{MAIN_WORLD}\n}}globalThis.__pwwvMain.listen();return null;"))?;
+    c.shared.state.lock().unwrap().main_ready = seq + 1;
+    Ok(())
+}
+
 fn eval_main(c: &Ctx, body: String) -> Result<String, ProtoError> {
+    main_result(c, c.shared.ui.call(c.deadline.map(|d| d + Duration::from_millis(2000)), move |b, reply| b.eval_main(body, reply)))
+}
+
+fn eval_main_args(c: &Ctx, body: String, args: String) -> Result<String, ProtoError> {
     let grace = c.deadline.map(|d| d + Duration::from_millis(2000));
-    match c.shared.ui.call(grace, move |b, reply| b.eval_main(body, reply)) {
+    main_result(c, c.shared.ui.call(grace, move |b, reply| b.eval_main_args(body, args, reply)))
+}
+
+fn main_result(c: &Ctx, r: Result<String, CallError>) -> Result<String, ProtoError> {
+    match r {
         Ok(s) => Ok(s),
         Err(CallError::Timeout) => Err(c.timeout_error()),
         Err(CallError::Gone) => Err(ProtoError::closed()),
@@ -867,7 +921,7 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
     match m {
         "dispose" => {
             let r = handle_ref(&guid);
-            let _ = eval_main(&c, format!("const M=globalThis.__pwwvMain;if(M)M.dispose({r});return null;"));
+            let _ = eval_main_args(&c, DISPOSE_MAIN.into(), json!([r]).to_string());
             if is_el {
                 let _ = c.page("disposeHandle", handle_target(&guid));
             }
@@ -1211,6 +1265,8 @@ pub fn dialog(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
 /// Main-world helper: evaluation, value serialization (Playwright's SerializedValue format) and
 /// JS handles. Kept small because it is sent with each evaluate call until installed.
 const MAIN_WORLD: &str = include_str!("main_world.js");
+/// Releases main-world references; `__pwwvArgs` is a JSON array of `{"e":id}` / `{"m":id}`.
+const DISPOSE_MAIN: &str = "const M=globalThis.__pwwvMain;if(M)for(const r of JSON.parse(__pwwvArgs))M.dispose(r);return null;";
 
 #[cfg(test)]
 mod tests {

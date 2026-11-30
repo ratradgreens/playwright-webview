@@ -7,9 +7,13 @@
   let nextId = 1;
   // Element handles are shared with the isolated world through synchronous DOM events. UIEvent.detail
   // is a native integer, so every world reads it; CustomEvent.detail reads as null across worlds.
-  document.addEventListener('__pwwv_el_main', e => elements.set(+e.detail, e.composedPath()[0]), true);
+  // document.open() (setContent) erases the window's listeners too, so callers run listen() before
+  // each use. The same function reference makes repeated calls no-ops.
+  const onShare = e => void elements.set(+e.detail, e.composedPath()[0]);
+  const listen = () => addEventListener('__pwwv_el_main', onShare, true);
+  listen();
+  // A new id per handle, as in the isolated world.
   const shareElement = el => {
-    for (const [id, x] of elements) if (x === el) return id;
     const id = 1000000 + nextId++;
     elements.set(id, el);
     el.dispatchEvent(new UIEvent('__pwwv_el_iso', { detail: id, composed: true, bubbles: true }));
@@ -96,6 +100,7 @@
 
   globalThis.__pwwvMain = {
     async run(fn, value, ids, self, byValue) {
+      listen();
       try {
         const args = ids.map(r => (r.e !== undefined ? elements.get(+r.e) : handles.get(+r.m)));
         const a = parse(value, new Map(), args);
@@ -113,5 +118,6 @@
     },
     dispose(r) { if (r.e !== undefined) elements.delete(+r.e); else handles.delete(+r.m); },
     shareElement,
+    listen,
   };
 })();

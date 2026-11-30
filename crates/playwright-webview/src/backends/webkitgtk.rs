@@ -191,6 +191,15 @@ impl Backend for WebKit {
         });
     }
 
+    fn eval_main_args(&self, body: String, args_json: String, reply: Reply<String>) {
+        let slot = self.track(reply);
+        self.bridge.run_async_with_args(World::Main, &body, &[("__pwwvArgs", &args_json)], move |r| {
+            if let Some(reply) = slot.borrow_mut().take() {
+                reply(r.map_err(bridge_err));
+            }
+        });
+    }
+
     fn navigate(&self, url: &str) {
         self.webview.load_uri(url);
     }

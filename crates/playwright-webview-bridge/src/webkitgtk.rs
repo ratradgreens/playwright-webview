@@ -1,6 +1,6 @@
 //! WebKitGTK implementation: script message handler for events, async JS functions for calls.
 
-use crate::{BridgeError, BridgeOptions, World, encode_call, shim_source};
+use crate::{BridgeError, BridgeOptions, World, shim_source};
 use javascriptcore::ValueExt;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,14 +40,21 @@ impl Bridge {
     }
 
     /// Calls `method` in the page with JSON arguments. The reply is the JSON the page handler returned.
+    ///
+    /// The method and arguments travel in the call's argument dictionary rather than inside the
+    /// function source, so the source is the same for every call and the engine compiles it once
+    /// instead of parsing a new function, arguments included, on each call.
     pub fn call(&self, method: &str, args_json: &str, reply: impl FnOnce(Result<String, BridgeError>) + 'static) {
-        let body = encode_call(method, args_json);
+        let dict = glib::VariantDict::new(None);
+        dict.insert_value("m", &method.to_variant());
+        dict.insert_value("a", &(if args_json.is_empty() { "null" } else { args_json }).to_variant());
+        let args = dict.end();
         let this = self.clone();
-        self.run_async(World::Isolated, body.clone(), move |r| match r {
+        self.run_with(World::Isolated, CALL_BODY, Some(args.clone()), move |r| match r {
             Ok(s) if s == "\u{1}pwwv:missing" => {
                 let again = this.clone();
                 this.eval(&this.inner.bootstrap.clone(), World::Isolated, move |r| match r {
-                    Ok(_) => again.run_async(World::Isolated, body, move |r| {
+                    Ok(_) => again.run_with(World::Isolated, CALL_BODY, Some(args), move |r| {
                         reply(r.and_then(|s| if s == "\u{1}pwwv:missing" { Err(BridgeError::Navigated) } else { Ok(s) }))
                     }),
                     Err(e) => reply(Err(e)),
@@ -60,13 +67,33 @@ impl Bridge {
     /// Runs an async function body (it may `await` and `return`) in the given world and returns
     /// its result converted to a string. Use this for code that is not a registered handler.
     pub fn run_async(&self, world: World, body: String, reply: impl FnOnce(Result<String, BridgeError>) + 'static) {
+        self.run_with(world, &body, None, reply);
+    }
+
+    /// Like `run_async`, with string arguments that the body reads as variables of the same names.
+    /// Keeping values out of the source lets the engine reuse the compiled function across calls.
+    pub fn run_async_with_args(
+        &self,
+        world: World,
+        body: &str,
+        args: &[(&str, &str)],
+        reply: impl FnOnce(Result<String, BridgeError>) + 'static,
+    ) {
+        let dict = glib::VariantDict::new(None);
+        for (k, v) in args {
+            dict.insert_value(k, &v.to_variant());
+        }
+        self.run_with(world, body, Some(dict.end()), reply);
+    }
+
+    fn run_with(&self, world: World, body: &str, args: Option<glib::Variant>, reply: impl FnOnce(Result<String, BridgeError>) + 'static) {
         let world_name = match world {
             World::Main => None,
             World::Isolated => Some(self.inner.opts.name),
         };
         self.inner
             .webview
-            .call_async_javascript_function(&body, None, world_name, None, None::<&gio::Cancellable>, move |r| reply(convert(r)));
+            .call_async_javascript_function(body, args.as_ref(), world_name, None, None::<&gio::Cancellable>, move |r| reply(convert(r)));
     }
 
     /// Evaluates a script (not a function body) in the given world. This is the slow fallback.
@@ -84,7 +111,12 @@ impl Bridge {
     }
 }
 
+use glib::prelude::ToVariant;
 use webkit2gtk::gio;
+
+/// Function body for `call`; `m` (method) and `a` (JSON arguments) come from the argument dictionary.
+const CALL_BODY: &str = "const b=globalThis.__pwwvBridge;if(!b)return \"\\u0001pwwv:missing\";\
+const r=await b.call(m,JSON.parse(a));return r===undefined?\"null\":JSON.stringify(r);";
 
 fn convert(r: Result<javascriptcore::Value, glib::Error>) -> Result<String, BridgeError> {
     match r {

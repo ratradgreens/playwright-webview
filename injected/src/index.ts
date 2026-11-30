@@ -28,10 +28,15 @@ class TimeoutErr extends Error {
 
 const els = new Map<number, Element>();
 let nextId = 1;
-document.addEventListener('__pwwv_el_iso', e => els.set((e as UIEvent).detail, e.composedPath()[0] as Element), true);
+const onShare = (e: Event) => void els.set((e as UIEvent).detail, e.composedPath()[0] as Element);
+// document.open() (setContent) erases the window's listeners too, so every command adds it again.
+// The same function reference makes repeated calls no-ops.
+const listen = () => addEventListener('__pwwv_el_iso', onShare, true);
+listen();
 
+/** Gives the element a new id in both worlds. Every handle gets its own id, as in Playwright, so
+ * disposing one handle never invalidates another handle to the same element. */
 function register(el: Element): number {
-  for (const [id, x] of els) if (x === el) return id;
   const id = nextId++;
   els.set(id, el);
   el.dispatchEvent(new UIEvent('__pwwv_el_main', { detail: id, composed: true, bubbles: true }));
@@ -359,7 +364,7 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
   },
 
   disposeHandle(a) {
-    els.delete(+a.handle!);
+    for (const h of a.handles || [a.handle]) els.delete(+h);
     return {};
   },
   queryHandles(a) {
@@ -391,6 +396,7 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
     document.open();
     document.write(a.html);
     document.close();
+    listen();
     return {};
   },
 
@@ -615,6 +621,7 @@ function toError(e: unknown): ProtoErr {
 
 for (const [name, fn] of Object.entries(handlers)) {
   __pwwvBridge.handle(name, async (a: Args) => {
+    listen();
     const log = new Log();
     try {
       const r: any = await fn(a || {}, log);

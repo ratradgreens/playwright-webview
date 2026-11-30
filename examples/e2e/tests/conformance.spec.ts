@@ -118,6 +118,27 @@ test('evaluate sees page globals named like wrapper variables', async () => {
   expect(await page.locator('body').evaluate(() => f + p)).toBe(5);
 });
 
+test('locator.evaluate keeps working after setContent replaces the document', async () => {
+  for (let i = 0; i < 3; i++) {
+    await page.setContent(`<p id=o>v${i}</p>`);
+    expect(await page.locator('#o').evaluate(e => e.textContent)).toBe(`v${i}`);
+    await page.locator('#o').evaluate((e, n) => (e.textContent = 'x'.repeat(n)), 10);
+    await expect(page.locator('#o')).toHaveText('x'.repeat(10));
+  }
+});
+
+test('handles the client holds survive locator.evaluate on the same element', async () => {
+  await page.setContent('<p id=o>held</p>');
+  const handle = await page.$('#o');
+  expect(await page.locator('#o').evaluate(e => e.id)).toBe('o');
+  expect(await handle!.evaluate(e => e.textContent)).toBe('held');
+  await handle!.dispose();
+  await page.setContent('<p>a</p><p>b</p>');
+  const all = await page.$$('p');
+  expect(await Promise.all(all.map(h => h.textContent()))).toEqual(['a', 'b']);
+  expect(await page.$('#missing')).toBeNull();
+});
+
 test('addScriptTag and addStyleTag with inline content', async () => {
   await page.setContent('<p id=o>x</p>');
   await page.addScriptTag({ content: 'document.getElementById("o").textContent = "from script"' });

@@ -76,6 +76,15 @@ pub trait Backend {
     fn call(&self, method: &str, args_json: &str, reply: Reply<String>);
     /// Runs an async function body in the page's main world; the result is converted to a string.
     fn eval_main(&self, body: String, reply: Reply<String>);
+    /// Like `eval_main`; the body reads `args_json` as the string variable `__pwwvArgs`. Backends that
+    /// can pass arguments separately keep the body's source the same across calls.
+    fn eval_main_args(&self, body: String, args_json: String, reply: Reply<String>) {
+        let mut s = String::from("const __pwwvArgs=");
+        s.push_str(&serde_json::Value::String(args_json).to_string());
+        s.push(';');
+        s.push_str(&body);
+        self.eval_main(s, reply);
+    }
     fn navigate(&self, url: &str);
     fn reload(&self);
     /// Goes back (-1) or forward (1). Returns false when there is no entry.
