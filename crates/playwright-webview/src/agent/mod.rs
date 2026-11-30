@@ -1,4 +1,6 @@
 //! The automation agent: loopback WebSocket server, Playwright object model, command handlers.
+// Until a backend exists for the target, the agent is compiled but unused there.
+#![cfg_attr(not(all(target_os = "linux", feature = "webkitgtk")), allow(dead_code, unused_imports))]
 
 pub(crate) mod conn;
 mod handlers;

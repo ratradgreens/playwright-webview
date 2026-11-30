@@ -30,6 +30,10 @@ compile_error!(
 mod error;
 pub use error::Error;
 
+// The bridge is used by each backend; on targets without one yet it is linked but unused.
+#[cfg(all(feature = "automation", not(all(target_os = "linux", feature = "webkitgtk"))))]
+use playwright_webview_bridge as _;
+
 #[cfg(feature = "automation")]
 mod agent;
 #[cfg(feature = "automation")]
