@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Installs a pre-push git hook that runs scripts/check.sh.
+# Uses the hooks in scripts/hooks for this clone: pre-commit (format, wording) and pre-push (check.sh).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
-[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { echo "Usage: scripts/hooks.sh [--remove]"; exit 0; }
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { echo "Usage: scripts/hooks.sh [--remove]"; echo "Sets core.hooksPath to scripts/hooks, or unsets it with --remove."; exit 0; }
 cd_root
-hook=.git/hooks/pre-push
-if [[ "${1:-}" == "--remove" ]]; then rm -f "$hook"; ok "removed $hook"; exit 0; fi
-printf '#!/usr/bin/env bash\nexec scripts/check.sh\n' > "$hook"; chmod +x "$hook"
-ok "installed $hook"
+if [[ "${1:-}" == "--remove" ]]; then git config --unset core.hooksPath || true; ok "hooks removed"; exit 0; fi
+git config core.hooksPath scripts/hooks
+ok "hooks installed: pre-commit (format, wording), pre-push (scripts/check.sh)"
