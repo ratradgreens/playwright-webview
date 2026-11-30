@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/playwright-webview",
+  "crates/playwright-webview-bridge",
+  "crates/playwright-webview-protocol",
+  "crates/playwright-webview-node",
+  "examples/wry-minimal",
+  "benches",
+  "tests/compile-fail",
+]
+default-members = [
+  "crates/playwright-webview",
+  "crates/playwright-webview-bridge",
+  "crates/playwright-webview-protocol",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/ratradgreens/playwright-webview"
+homepage = "https://ratradgreens.github.io/playwright-webview/"
+authors = ["playwright-webview contributors"]
+
+[workspace.dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std", "raw_value"] }
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+getrandom = "0.3"
+base64 = { version = "0.22", default-features = false, features = ["std"] }
+playwright-webview-protocol = { path = "crates/playwright-webview-protocol", version = "0.1.0" }
+playwright-webview-bridge = { path = "crates/playwright-webview-bridge", version = "0.1.0" }
+# Linux (WebKitGTK). Versions match wry 0.58 so apps do not build two copies.
+webkit2gtk = { version = "3", features = ["v2_40"] }
+gtk = "0.19"
+glib = "0.22"
+gdk-sys = "0.19"
+gtk-sys = "0.19"
+glib-sys = "0.22"
+gobject-sys = "0.22"
+javascriptcore = { package = "javascriptcore-rs", version = "2" }
+cairo-rs = { version = "0.22", default-features = false, features = ["png"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
+# Profile for artifacts we ship (napi addon, example measurements).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+opt-level = 3
+
+[profile.release-size]
+inherits = "release"
+opt-level = "s"

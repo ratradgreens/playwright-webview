@@ -1,0 +1,21 @@
+{
+  "name": "playwright-webview-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "injected",
+    "packages/node",
+    "examples/e2e"
+  ],
+  "scripts": {
+    "build": "npm run build -w injected && npm run build -w packages/node",
+    "test": "npm test -w injected && npm test -w packages/node"
+  },
+  "devDependencies": {
+    "yaml": "^2.8.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,20 @@
+target/
+node_modules/
+*.node
+.playwright-webview/
+out.png
+test-results/
+playwright-report/
+site/build/
+site/.svelte-kit/
+dist/
+*.tgz
+.npmrc
+.env
+# quickemu VM images and state
+vm/*.qcow2
+vm/*.iso
+vm/*/
+*.qcow2
+*.iso
+*.img
