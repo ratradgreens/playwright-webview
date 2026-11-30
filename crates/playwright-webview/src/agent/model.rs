@@ -218,14 +218,21 @@ pub fn page_event_to_protocol(json: &str, ids: &AtomicU64) -> Option<Vec<String>
             let message = v.get("message").and_then(|t| t.as_str()).unwrap_or("");
             let name = v.get("name").and_then(|t| t.as_str()).unwrap_or("Error");
             let stack = v.get("stack").and_then(|t| t.as_str()).unwrap_or("");
+            let url = v.get("url").and_then(|t| t.as_str()).unwrap_or("");
+            let line = v.get("line").and_then(|t| t.as_i64()).unwrap_or(0);
+            let col = v.get("column").and_then(|t| t.as_i64()).unwrap_or(0);
+            // JavaScriptCore stacks do not repeat the message; the client prints the stack.
+            let head = format!("{name}: {message}");
+            let stack = if stack.starts_with(&head) { stack.to_string() } else { format!("{head}\n{stack}") };
             Some(vec![event(
                 CONTEXT,
                 "pageError",
                 &format!(
-                    r#"{{"error":{{"error":{{"message":{},"name":{},"stack":{}}}}},"page":{{"guid":"{PAGE}"}}}}"#,
+                    r#"{{"error":{{"error":{{"message":{},"name":{},"stack":{}}}}},"page":{{"guid":"{PAGE}"}},"location":{{"url":{},"line":{line},"column":{col}}}}}"#,
                     js(message),
                     js(name),
-                    js(stack)
+                    js(&stack),
+                    js(url)
                 ),
             )])
         }

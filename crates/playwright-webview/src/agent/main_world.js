@@ -5,13 +5,14 @@
   const handles = new Map();
   const elements = new Map();
   let nextId = 1;
-  // Element handles are shared with the isolated world through synchronous DOM events.
+  // Element handles are shared with the isolated world through synchronous DOM events. UIEvent.detail
+  // is a native integer, so every world reads it; CustomEvent.detail reads as null across worlds.
   document.addEventListener('__pwwv_el_main', e => elements.set(+e.detail, e.composedPath()[0]), true);
   const shareElement = el => {
     for (const [id, x] of elements) if (x === el) return id;
     const id = 1000000 + nextId++;
     elements.set(id, el);
-    el.dispatchEvent(new CustomEvent('__pwwv_el_iso', { detail: id, composed: true, bubbles: true }));
+    el.dispatchEvent(new UIEvent('__pwwv_el_iso', { detail: id, composed: true, bubbles: true }));
     return id;
   };
   const isErr = v => v instanceof Error || (v && Object.prototype.toString.call(v) === '[object Error]');

@@ -271,6 +271,37 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             }
             value_reply(&r)
         }
+        "evalOnSelector" | "evalOnSelectorAll" => {
+            let v: Value = c.params()?;
+            let all = m == "evalOnSelectorAll";
+            let selector = v["selector"].as_str().unwrap_or("");
+            // The main-world helper must exist before elements are shared into it.
+            eval_main(&c, format!("if(!globalThis.__pwwvMain){{{MAIN_WORLD}\n}}return null;"))?;
+            let mut t = target(selector, v["strict"].as_bool());
+            t["all"] = json!(all);
+            let r = c.page("queryHandles", t)?;
+            let ids: Vec<u64> = r["handles"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            if !all && ids.is_empty() {
+                return Err(ProtoError::new(format!("Failed to find element matching selector \"{selector}\"")));
+            }
+            let n = ids.len() as u64;
+            let mut handles: Vec<Value> = ids.iter().map(|id| json!({ "guid": format!("element-handle@{id}") })).collect();
+            let mut arg_value = v.get("arg").and_then(|a| a.get("value")).cloned().unwrap_or(json!({"v":"undefined"}));
+            handles.extend(v.get("arg").and_then(|a| a.get("handles")).and_then(Value::as_array).into_iter().flatten().cloned());
+            shift_handle_indexes_by(&mut arg_value, n);
+            let first = if all { json!({ "a": (0..n).map(|i| json!({ "h": i })).collect::<Vec<_>>() }) } else { json!({ "h": 0 }) };
+            let arg = json!({ "value": { "a": [first, arg_value] }, "handles": handles });
+            let expr = v["expression"].as_str().unwrap_or("");
+            let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
+            let wrapped = if is_fn { format!("(p) => ({expr})(p[0], p[1])") } else { format!("(p) => ({expr})") };
+            let r = evaluate(&c, &wrapped, Some(true), &arg, None, true);
+            let refs: Vec<Value> = ids.iter().map(|id| json!({ "e": id.to_string() })).collect();
+            let _ = eval_main(&c, format!("const M=globalThis.__pwwvMain;if(M)for(const r of {})M.dispose(r);return null;", Value::Array(refs)));
+            for id in &ids {
+                let _ = c.page("disposeHandle", json!({ "handle": id.to_string() }));
+            }
+            Ok(json!({ "value": r? }).to_string())
+        }
         "queryCount" => {
             let v: Value = c.params()?;
             let r = c.page("query", json!({ "selector": v["selector"], "op": "count" }))?;
@@ -680,7 +711,9 @@ fn evaluate(c: &Ctx, expression: &str, is_function: Option<bool>, arg: &Value, t
         let message = err.get("message").and_then(Value::as_str).unwrap_or("Error").to_string();
         let name = err.get("name").and_then(Value::as_str).unwrap_or("Error").to_string();
         let stack = err.get("stack").and_then(Value::as_str).unwrap_or("").to_string();
-        return Err(ProtoError::new(if stack.is_empty() { format!("{name}: {message}") } else { stack }));
+        // JavaScriptCore stacks do not repeat the message, so it is prepended as V8 does.
+        let head = format!("{name}: {message}");
+        return Err(ProtoError::new(if stack.is_empty() || stack.starts_with(&head) { if stack.is_empty() { head } else { stack } } else { format!("{head}\n{stack}") }));
     }
     Ok(v)
 }
@@ -755,7 +788,7 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
             let arg = json!({ "value": { "a": [ { "h": 0 }, arg_value ] }, "handles": handles });
             let expr = v["expression"].as_str().unwrap_or("");
             let is_fn = v["isFunction"].as_bool().unwrap_or_else(|| looks_like_function(expr));
-            let wrapped = if is_fn { format!("(h, a) => ({expr})(h, a)") } else { format!("(h) => ({expr})") };
+            let wrapped = if is_fn { format!("(p) => ({expr})(p[0], p[1])") } else { format!("(p) => ({expr})") };
             let by_value = m == "evaluateExpression";
             let r = evaluate(&c, &wrapped, Some(true), &arg, None, by_value)?;
             if by_value {
@@ -825,19 +858,23 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
 
 /// Shifts every \`{"h":n}\` index in a serialized value by one (the handle itself takes index 0).
 fn shift_handle_indexes(v: &mut Value) {
+    shift_handle_indexes_by(v, 1)
+}
+
+fn shift_handle_indexes_by(v: &mut Value, by: u64) {
     match v {
         Value::Object(o) => {
             if let Some(Value::Number(n)) = o.get("h") {
                 if let Some(i) = n.as_u64() {
-                    o.insert("h".into(), json!(i + 1));
+                    o.insert("h".into(), json!(i + by));
                     return;
                 }
             }
             for (_, x) in o.iter_mut() {
-                shift_handle_indexes(x);
+                shift_handle_indexes_by(x, by);
             }
         }
-        Value::Array(a) => a.iter_mut().for_each(shift_handle_indexes),
+        Value::Array(a) => a.iter_mut().for_each(|x| shift_handle_indexes_by(x, by)),
         _ => {}
     }
 }

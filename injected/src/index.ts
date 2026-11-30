@@ -28,13 +28,13 @@ class TimeoutErr extends Error {
 
 const els = new Map<number, Element>();
 let nextId = 1;
-document.addEventListener('__pwwv_el_iso', e => els.set(+(e as CustomEvent).detail, e.composedPath()[0] as Element), true);
+document.addEventListener('__pwwv_el_iso', e => els.set((e as UIEvent).detail, e.composedPath()[0] as Element), true);
 
 function register(el: Element): number {
   for (const [id, x] of els) if (x === el) return id;
   const id = nextId++;
   els.set(id, el);
-  el.dispatchEvent(new CustomEvent('__pwwv_el_main', { detail: id, composed: true, bubbles: true }));
+  el.dispatchEvent(new UIEvent('__pwwv_el_main', { detail: id, composed: true, bubbles: true }));
   return id;
 }
 
@@ -335,6 +335,10 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
   disposeHandle(a) {
     els.delete(+a.handle!);
     return {};
+  },
+  queryHandles(a) {
+    const list = a.all ? queryAll(a.selector!) : [resolve(a)].filter((e): e is Element => !!e);
+    return { handles: list.map(register) };
   },
 
   lastElement() {
