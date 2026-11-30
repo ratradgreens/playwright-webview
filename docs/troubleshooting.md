@@ -35,6 +35,13 @@ See [Platform support](platform-support.md).
 Run `npx playwright-webview doctor` to see where it looked, then either install the platform package
 or run `npx playwright-webview build`.
 
+## "ERROR: invalid option: JSC_SIGNAL_FOR_GC=40" on Linux
+
+Harmless. `launch` from `playwright-webview/native` runs WebKitGTK inside the Node process and sets
+`JSC_SIGNAL_FOR_GC=40`, because JavaScriptCore's garbage collector otherwise uses `SIGUSR1`, which
+Node needs for its inspector. WebKit reads the variable, and JavaScriptCore's option parser, which
+does not know it, prints this line. Set `JSC_SIGNAL_FOR_GC` yourself to choose another signal.
+
 ## Memory grows during a long test run
 
 Each `fill`, `type` or `insertText` is one undo step, and WebKit keeps the undo history for the life

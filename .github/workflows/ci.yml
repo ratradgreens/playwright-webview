@@ -36,7 +36,8 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: scripts/check.sh
-      - run: scripts/test.sh e2e
+      - name: End-to-end, and the platform support table matches the results
+        run: scripts/conformance.sh --check
       - name: Release gate
         run: cargo test -p playwright-webview-compile-fail -- --ignored
       - name: Budgets

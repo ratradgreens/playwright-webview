@@ -10,7 +10,7 @@ log "rustfmt"; cargo fmt --all --check
 log "clippy"; cargo clippy --workspace --all-targets --features "$(features)" -- -D warnings
 log "clippy, automation off"; cargo clippy -p playwright-webview -- -D warnings
 log "unit tests"; cargo test --workspace --features "$(features)"
-log "injected script"; npm run --silent build -w injected; (cd injected && npx tsc --noEmit -p .)
+log "injected script"; npm run --silent build -w injected; (cd injected && npx tsc --noEmit -p .); npm test --silent -w injected
 git diff --quiet -- crates/playwright-webview/assets/injected.min.js || die "assets/injected.min.js is out of date: commit the rebuilt file."
 log "npm package"; npm run --silent build -w packages/node >/dev/null; npm run --silent typecheck -w packages/node; npm test --silent -w packages/node
 log "docs wording"; scripts/lib/wording.sh

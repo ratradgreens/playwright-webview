@@ -7,9 +7,10 @@ Every suite has one entry point, `scripts/test.sh <suite>`, which builds what it
 | `unit` | `cargo test --workspace` | `ci.yml`, every OS |
 | `injected` | Unit tests of the in-page selector engine and accessibility code (vitest, happy-dom) | `ci.yml` |
 | `node` | Tests of the npm package (`node --test`) | `ci.yml`, every OS |
-| `e2e` (default) | Every spec in `examples/e2e/tests` against `examples/wry-minimal` | `ci.yml`, every OS |
+| `e2e` (default) | Every spec in `examples/e2e/tests` against `examples/wry-minimal` | `ci.yml` (through `conformance.sh --check`) |
 | `conformance`, `failure`, `security` | One spec file each | part of `e2e` |
 | `clients` | The same script with the JavaScript, Python and Rust Playwright clients | `nightly.yml` |
+| `scripts/self-build.sh` | Packed npm package with no platform package, `npx playwright-webview build`, one click | `self-build.yml` |
 | `all` | `unit`, `injected`, `node`, `e2e` | |
 
 Arguments after the suite go to `playwright test`:
@@ -27,7 +28,7 @@ and every test in that worker shares it (see [Test fixture](test-fixture.md)).
 | --- | --- |
 | `scripts/budget.sh` | Binary size, in-page script size, attach time, idle CPU, per-command overhead against `budgets.json` |
 | `scripts/pack-check.sh` | npm tarball contents and size |
-| `scripts/soak.sh [minutes]` | One app driven for a long time: no errors, memory growth within `soakRssGrowthMb` |
+| `scripts/soak.sh [minutes]` | One app driven for a long time: no errors, memory growth within `soakRssGrowthMb` (`nightly.yml` runs 30 minutes) |
 | `scripts/bench.sh` | Per-command time in a release build |
 | `scripts/profile.sh` | A samply CPU profile of the command workload (needs `kernel.perf_event_paranoid` 1 or lower) |
 | `scripts/bloat.sh` | What takes space in the binary (cargo-bloat, cargo-llvm-lines) |

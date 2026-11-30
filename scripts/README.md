@@ -22,6 +22,7 @@ Every script prints its usage with `--help` and can be run from any directory. S
 | `release-dry-run.sh` | Runs the publish steps of release.yml locally with --dry-run: version check, host addon build, platform packages, main package and crates. |
 | `release.sh` | Prepares a release: sets the version everywhere, moves the CHANGELOG Unreleased section, runs the checks, commits and tags. |
 | `run-example.sh` | Builds and starts an example app with the agent on and prints its endpoint. |
+| `self-build.sh` | Checks the path a user takes on a platform with no prebuilt addon: install the packed npm package without any platform package, build the addon with `npx playwright-webview build`, and drive a page. |
 | `setup.sh` | Installs what a contributor needs: system packages (asks first), Rust components, npm packages. |
 | `site-dev.sh` | Runs the documentation site locally at http://localhost:5173/playwright-webview/. |
 | `soak.sh` | Long run against one app instance. |
