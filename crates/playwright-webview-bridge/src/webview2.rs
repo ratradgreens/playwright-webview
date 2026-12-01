@@ -318,9 +318,15 @@ fn parse_reply(hr: windows::core::Result<()>, json: String) -> Result<Value, Bri
         Ok(()) => v.ok_or_else(|| BridgeError::Webview(format!("bad DevTools reply: {json}"))),
         Err(e) => {
             let msg = v.as_ref().and_then(|v| v["message"].as_str()).map(str::to_string).unwrap_or_else(|| e.message().to_string());
-            Err(if is_navigation(&msg) { BridgeError::Navigated } else { BridgeError::Webview(msg) })
+            Err(if is_navigation(&msg) || cut_by_navigation(&e) { BridgeError::Navigated } else { BridgeError::Webview(msg) })
         }
     }
+}
+
+/// A DevTools call that a navigation cut short fails with REGDB_E_CLASSNOTREG ("Class not registered") and no reply
+/// body: the document it ran in is gone.
+fn cut_by_navigation(e: &windows::core::Error) -> bool {
+    e.code().0 as u32 == 0x8004_0154
 }
 
 /// Converts a `Runtime.evaluate`/`callFunctionOn` reply to the string the page returned.
@@ -349,5 +355,5 @@ fn is_navigation(msg: &str) -> bool {
 }
 
 fn werr(e: windows::core::Error) -> BridgeError {
-    BridgeError::Webview(e.message().to_string())
+    if cut_by_navigation(&e) { BridgeError::Navigated } else { BridgeError::Webview(e.message().to_string()) }
 }

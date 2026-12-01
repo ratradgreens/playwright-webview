@@ -3,9 +3,10 @@
 // Run through scripts/gen-protocol.sh. The output is committed; nothing parses YAML at build time.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const specDir = path.join(root, 'third_party/playwright/spec');
 const version = fs.readFileSync(path.join(root, 'third_party/playwright/VERSION'), 'utf8').trim();
 const out = path.join(root, 'crates/playwright-webview-protocol/src/generated.rs');

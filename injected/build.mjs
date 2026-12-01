@@ -4,8 +4,9 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));  // a URL pathname is /D:/... on Windows
 
 // --tests bundles the DOM tests (test/dom) for examples/e2e/tests/injected.spec.ts instead.
 if (process.argv.includes('--tests')) {
