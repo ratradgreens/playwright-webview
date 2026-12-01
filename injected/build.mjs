@@ -6,6 +6,14 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
+
+// --tests bundles the DOM tests (test/dom) for examples/e2e/tests/injected.spec.ts instead.
+if (process.argv.includes('--tests')) {
+  const outfile = path.resolve(here, '../.playwright-webview/injected-dom-tests.js');
+  await build({ entryPoints: [path.join(here, 'test/dom/cases.ts')], bundle: true, format: 'iife', target: ['safari15'], outfile, logLevel: 'warning' });
+  console.log(`wrote ${path.relative(process.cwd(), outfile)}`);
+  process.exit(0);
+}
 const out = path.resolve(here, '../crates/playwright-webview/assets/injected.min.js');
 const r = await build({
   entryPoints: [path.join(here, 'src/index.ts')],

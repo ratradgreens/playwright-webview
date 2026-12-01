@@ -26,6 +26,8 @@ automation = [
   "dep:playwright-webview-bridge",
 ]
 allow-release-builds = []
+# Exposes internal message encoding for benches/ (criterion). Not for applications.
+bench = ["automation"]
 # Accept a wry::WebView in attach(). Selects the system webview backend for the target OS.
 wry = ["dep:wry", "webkitgtk"]
 webkitgtk = [

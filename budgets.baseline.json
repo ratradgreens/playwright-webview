@@ -1,0 +1,9 @@
+{
+  "injectedBytes": 31511,
+  "injectedGzipBytes": 11150,
+  "addedBytesOn": 671616,
+  "addedBytesOff": 0,
+  "attachMs": 0.22,
+  "idleCpuPercent": 0,
+  "commandOverheadP50Ms": 0.165
+}

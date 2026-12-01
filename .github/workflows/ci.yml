@@ -20,7 +20,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System packages
@@ -35,15 +35,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: scripts/check.sh
-      - name: End-to-end, and the platform support table matches the results
-        run: scripts/conformance.sh --check
-      - name: Release gate
-        run: cargo test -p playwright-webview-compile-fail -- --ignored
-      - name: Budgets
-        run: scripts/budget.sh
-      - name: npm tarball
-        run: scripts/pack-check.sh
+      - name: Everything check.sh runs (format, clippy, tests, support table, gate, budgets, packages)
+        run: scripts/check.sh
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

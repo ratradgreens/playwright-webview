@@ -71,7 +71,9 @@ while (Date.now() < end) {
   // Each fill is one undo step, which WebKit keeps for the life of the webview (measured at about
   // 5 KB per fill with no agent involved, and kept across navigations), so fill runs at the rate
   // a test suite would use it rather than in every iteration. See docs/troubleshooting.md.
-  if (iteration % 50 === 25) { await page.locator('#i').fill('soak ' + iteration).catch(e => { errors++; firstError ||= String(e.message).split('\n')[0]; }); commands++; }
+  // WebKit does not focus buttons on click, so the input keeps focus after fill; blur it, or every
+  // later keyboard.type would edit the input and add an undo step per iteration.
+  if (iteration % 50 === 25) { await page.locator('#i').fill('soak ' + iteration).then(() => page.evaluate(() => document.activeElement?.blur())).catch(e => { errors++; firstError ||= String(e.message).split('\n')[0]; }); commands++; }
   if (iteration % 20 === 0) { await page.screenshot(); commands++; }
   for (const s of steps) {
     try { await s(); } catch (e) { errors++; firstError ||= String(e?.message ?? e).split('\n')[0]; }

@@ -1,7 +1,8 @@
 // Rewrites this platform's column of docs/platform-support.md from a Playwright JSON report.
 // Usage: node conformance.mjs <report.json> <linux|windows|macos> [--check]
-// A row becomes its label (usually "Works") when every test mapped to it passed, "Fails" when one
-// failed, and stays as written when none of its tests ran. --check exits 1 instead of writing when
+// A row becomes its label ("Works", or "Not supported" for a row whose tests check the error) when
+// every test mapped to it passed, "Partial" when some passed and some failed, "Fails" when none
+// passed, and stays as written when none of its tests ran. --check exits 1 instead of writing when
 // the file would change.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,7 +67,7 @@ const after = before.split('\n').map(line => {
   const { tests, label = 'Works' } = Array.isArray(spec) ? { tests: spec } : spec;
   const statuses = tests.map(t => results.get(t) ?? 'missing');
   let cell = cells[column];
-  if (statuses.includes('failed')) cell = 'Fails';
+  if (statuses.includes('failed')) cell = statuses.includes('passed') ? 'Partial' : 'Fails';
   else if (statuses.every(s => s === 'passed')) cell = label;
   if (cell !== cells[column]) summary.push(`${cells[0]}: ${cells[column]} -> ${cell}`);
   cells[column] = cell;

@@ -551,7 +551,7 @@ fn with_modifiers(c: &Ctx, extra: u32, f: impl FnOnce(&Ctx)) {
     }
 }
 
-/// Waits for queued input to reach the page (two animation frames in the page).
+/// Waits for queued input to reach the page (one animation frame in the page).
 fn settle(c: &Ctx) {
     let _ = c.shared.ui.call(Some(Instant::now() + Duration::from_millis(1000)), |b, reply| b.call("raf", "{}", reply));
 }

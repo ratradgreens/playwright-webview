@@ -17,6 +17,19 @@ Playwright had launched. The JavaScript, Python and Rust (`playwright-rs`) clien
 
 Pinned Playwright version: **1.65.1**. See [Compatibility](docs/compatibility.md).
 
+## Compared with stock Playwright
+
+Same page and workload, median of 300 runs per command, on Linux (WebKitGTK 2.50.6):
+
+| | Browser download | First command | click | Memory (PSS) | Processes |
+| --- | --- | --- | --- | --- | --- |
+| Playwright, Chromium headless shell | 281 MB | 122 ms | 33.4 ms | 208 MB | 6 |
+| Playwright, WebKit headless | 277 MB | 687 ms | 32.3 ms | 303 MB | 4 |
+| playwright-webview, the app's WebKitGTK | none (0.64 MB added to the app) | 397 ms | 33.4 ms | 275 MB | 3 |
+
+The playwright-webview row includes starting the app and its window. Method and every column:
+[Compared with stock Playwright](docs/comparison.md); `scripts/compare.sh` reproduces it.
+
 ## Rust side
 
 ```toml

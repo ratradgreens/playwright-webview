@@ -6,5 +6,6 @@
   "attachMs": 30,
   "commandOverheadP50Ms": 1,
   "npmTarballBytes": 102400,
-  "soakRssGrowthMb": 5
+  "soakRssGrowthMb": 5,
+  "idleCpuPercent": 0.5
 }

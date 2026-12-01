@@ -13,6 +13,8 @@ export const docs = [
   { slug: 'test-fixture', title: 'Test fixture' },
   { slug: 'configuration', title: 'Configuration' },
   { slug: 'security', title: 'Security model' },
+  { slug: 'platform-support', title: 'Platform support' },
+  { slug: 'comparison', title: 'Compared with Playwright' },
   { slug: 'compatibility', title: 'Compatibility' },
   { slug: 'troubleshooting', title: 'Troubleshooting' },
   { slug: 'architecture', title: 'Architecture' },
@@ -20,6 +22,7 @@ export const docs = [
   { slug: 'testing-vms', title: 'Testing in VMs' },
   { slug: 'dependencies', title: 'Dependencies' },
   { slug: 'publishing', title: 'Publishing' },
+  { slug: 'how-we-work', title: 'How we work' },
 ] as const;
 
 export async function load(path: string): Promise<Component | undefined> {

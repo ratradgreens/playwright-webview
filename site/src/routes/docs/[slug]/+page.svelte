@@ -5,7 +5,7 @@
   let { data } = $props();
 </script>
 
-<svelte:head><title>{data.title} - Playwright-WebView</title></svelte:head>
+<svelte:head><title>{data.title} - playwright-webview</title></svelte:head>
 
 <div class="grid grid-cols-1 gap-8 md:grid-cols-[12rem_minmax(0,1fr)]">
   <nav aria-label="Docs" class="text-sm">

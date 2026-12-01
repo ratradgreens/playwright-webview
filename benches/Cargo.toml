@@ -5,7 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Benchmarks for playwright-webview."
+description = "Criterion benchmarks for playwright-webview's message handling. Run with scripts/bench.sh micro."
 
 [lib]
 path = "src/lib.rs"
+bench = false
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+playwright-webview = { path = "../crates/playwright-webview", features = ["bench", "allow-release-builds"] }
+
+[[bench]]
+name = "messages"
+harness = false

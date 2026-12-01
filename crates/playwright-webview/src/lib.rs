@@ -39,6 +39,31 @@ mod agent;
 #[cfg(feature = "automation")]
 mod backends;
 
+/// Internal message encoding, exposed for the criterion benches in `benches/`. Not a public API.
+#[cfg(feature = "bench")]
+#[doc(hidden)]
+pub mod bench {
+    use crate::agent::{conn::Incoming, model};
+
+    /// Parses one protocol command the way the connection thread does; returns the params length.
+    pub fn decode(raw: &[u8]) -> usize {
+        let msg: Incoming = serde_json::from_slice(raw).expect("valid command");
+        msg.params().len() + msg.id_json().len()
+    }
+    /// Encodes a command result.
+    pub fn result(id: &str, result: &str) -> Vec<u8> {
+        model::result_message(id, result)
+    }
+    /// Encodes an event message.
+    pub fn event(guid: &str, method: &str, params: &str) -> String {
+        model::event(guid, method, params)
+    }
+    /// Looks up whether the pinned protocol has a command.
+    pub fn has_command(iface: &str, method: &str) -> bool {
+        playwright_webview_protocol::has_command(iface, method)
+    }
+}
+
 /// Environment variable that must be `1` for the server to start.
 pub const ENV_ENABLE: &str = "PLAYWRIGHT_WEBVIEW";
 /// Optional file the endpoint line is also written to.

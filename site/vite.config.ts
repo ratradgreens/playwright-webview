@@ -10,8 +10,6 @@ const repo = 'https://github.com/ratradgreens/playwright-webview';
 /** Links between repository files become site routes; other repository paths go to GitHub. */
 const routes: Record<string, string> = {
   'README.md': '/',
-  'docs/platform-support.md': '/features',
-  'docs/how-we-work.md': '/how-we-work',
 };
 function rewrite(url: string, ctx: { filename?: string; type: string }): string | undefined {
   if (/^[a-z]+:|^#|^\//i.test(url)) return undefined;

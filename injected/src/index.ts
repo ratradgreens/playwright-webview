@@ -400,8 +400,9 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
     return {};
   },
 
+  // Input goes to the web process over the same connection as later commands, so it is handled
+  // before them; one frame lets the page paint and run what the event scheduled for that frame.
   async raf() {
-    await raf();
     await raf();
     return {};
   },

@@ -5,7 +5,7 @@ Every suite has one entry point, `scripts/test.sh <suite>`, which builds what it
 | Suite | What it runs | Where it runs in CI |
 | --- | --- | --- |
 | `unit` | `cargo test --workspace` | `ci.yml`, every OS |
-| `injected` | Unit tests of the in-page selector engine and accessibility code (vitest, happy-dom) | `ci.yml` |
+| `injected` | In-page script: parsing and text matching in vitest; selector engine, visibility and accessibility in the real webview (`injected/test/dom`) | `ci.yml` |
 | `node` | Tests of the npm package (`node --test`) | `ci.yml`, every OS |
 | `e2e` (default) | Every spec in `examples/e2e/tests` against `examples/wry-minimal` | `ci.yml` (through `conformance.sh --check`) |
 | `conformance`, `failure`, `security` | One spec file each | part of `e2e` |
@@ -26,10 +26,10 @@ and every test in that worker shares it (see [Test fixture](test-fixture.md)).
 
 | Script | Checks |
 | --- | --- |
-| `scripts/budget.sh` | Binary size, in-page script size, attach time, idle CPU, per-command overhead against `budgets.json` |
+| `scripts/budget.sh` | Binary size, in-page script size, attach time, idle CPU and per-command overhead against the limits in `budgets.json` and the last values in `budgets.baseline.json` (`--update-baseline` after a deliberate change) |
 | `scripts/pack-check.sh` | npm tarball contents and size |
 | `scripts/soak.sh [minutes]` | One app driven for a long time: no errors, memory growth within `soakRssGrowthMb` (`nightly.yml` runs 30 minutes) |
-| `scripts/bench.sh` | Per-command time in a release build |
+| `scripts/bench.sh` | `micro`: criterion benches of message decoding and encoding against the saved baseline; `agent [n]`: per-command time in a release build |
 | `scripts/profile.sh` | A samply CPU profile of the command workload (needs `kernel.perf_event_paranoid` 1 or lower) |
 | `scripts/bloat.sh` | What takes space in the binary (cargo-bloat, cargo-llvm-lines) |
 
@@ -50,5 +50,7 @@ See [Testing in virtual machines](testing-vms.md).
 scripts/hooks.sh
 ```
 
-pre-commit checks formatting and docs wording (and type-checks the in-page script when it changed);
-pre-push runs `scripts/check.sh`. `scripts/hooks.sh --remove` removes them.
+pre-commit checks formatting, runs clippy on the changed crates, checks docs wording, and type-checks
+the in-page script when it changed. pre-push runs `scripts/check.sh` (the full run; `--quick` is the
+subset without app starts and release builds); `SKIP_CHECK=1 git push` skips it once.
+`scripts/hooks.sh --remove` removes them.

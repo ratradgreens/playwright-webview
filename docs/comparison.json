@@ -1,0 +1,69 @@
+{
+ "measured": "Measured 2026-12-01, x86_64, WebKitGTK 2.50.6, 300 commands per operation",
+ "rows": [
+  {
+   "name": "playwright-chromium-headless",
+   "firstCommandMs": 122.082,
+   "perCommandMs": {
+    "evaluate": 0.679,
+    "click": 33.437,
+    "fill": 2.583,
+    "textContent": 0.93,
+    "screenshot": 34.164
+   },
+   "memoryMb": 207.9,
+   "processes": 6,
+   "idleCpuPercent": 0,
+   "label": "Playwright, Chromium headless shell",
+   "disk": "281 MB"
+  },
+  {
+   "name": "playwright-chromium-headed",
+   "firstCommandMs": 414.676,
+   "perCommandMs": {
+    "evaluate": 0.722,
+    "click": 33.359,
+    "fill": 2.879,
+    "textContent": 0.829,
+    "screenshot": 33.128
+   },
+   "memoryMb": 438,
+   "processes": 9,
+   "idleCpuPercent": 0.4,
+   "label": "Playwright, Chromium headed",
+   "disk": "413 MB"
+  },
+  {
+   "name": "playwright-webkit-headless",
+   "firstCommandMs": 686.694,
+   "perCommandMs": {
+    "evaluate": 0.368,
+    "click": 32.267,
+    "fill": 1.922,
+    "textContent": 0.429,
+    "screenshot": 31.277
+   },
+   "memoryMb": 302.9,
+   "processes": 4,
+   "idleCpuPercent": 1.2,
+   "label": "Playwright, WebKit headless",
+   "disk": "277 MB"
+  },
+  {
+   "name": "playwright-webview",
+   "firstCommandMs": 396.844,
+   "perCommandMs": {
+    "evaluate": 0.757,
+    "click": 33.428,
+    "fill": 1.272,
+    "textContent": 0.542,
+    "screenshot": 12.478
+   },
+   "memoryMb": 274.5,
+   "processes": 3,
+   "idleCpuPercent": 0.8,
+   "label": "playwright-webview, system WebKitGTK",
+   "disk": "0.64 MB added to the app, 50 KB npm package"
+  }
+ ]
+}

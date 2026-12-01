@@ -10,12 +10,7 @@
   const root = resolve('/').replace(/\/$/, '');
   // Path without the base, for highlighting the current section.
   const rel = $derived(page.url.pathname.slice(root.length) || '/');
-  const nav = [
-    { href: resolve('/'), label: 'Overview', section: '/' },
-    { href: resolve('/features'), label: 'Features', section: '/features' },
-    { href: resolve('/docs/[slug]', { slug: 'getting-started' }), label: 'Docs', section: '/docs' },
-    { href: resolve('/how-we-work'), label: 'How we work', section: '/how-we-work' },
-  ];
+  const nav = [{ href: resolve('/docs/[slug]', { slug: 'getting-started' }), label: 'Docs', section: '/docs' }];
   const current = (section: string) => (section === '/' ? rel === '/' : rel.startsWith(section));
 </script>
 
@@ -23,7 +18,7 @@
 
 <header class="border-b">
   <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-    <a href={resolve('/')} class="font-semibold">Playwright-WebView</a>
+    <a href={resolve('/')} class="font-semibold">playwright-webview</a>
     <nav class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
       {#each nav as item (item.label)}
         <a href={item.href} class={current(item.section) ? 'text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'} aria-current={current(item.section) ? 'page' : undefined}>{item.label}</a>

@@ -6,7 +6,8 @@ in `VM_DIR` (default `~/vms`), outside the checkout, so `git clean` never touche
 
 ## What you need
 
-- quickemu and quickget (`brew install quickemu` on Bluefin, or your distribution's package)
+- quickemu and quickget: your distribution's package, or on hosts without one (Fedora atomic such as
+  Bluefin) `scripts/vm/vm-box.sh create`, a distrobox with quickemu that the VM scripts use on their own
 - KVM (`/dev/kvm` readable by your user)
 - About 80 GB free per VM, 150 GB for both
 - A macOS VM only on Apple hardware, if you want to follow Apple's license terms

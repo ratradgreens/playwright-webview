@@ -21,4 +21,15 @@ vm_ssh() {
   ssh -p "$(vm_port "$os")" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VM_DIR/known_hosts" \
     -o ConnectTimeout=10 "$(vm_user "$os")@127.0.0.1" "$@"
 }
-need_quickemu() { require_cmd quickemu "Install quickemu: https://github.com/quickemu-project/quickemu#installation (on Bluefin: brew install quickemu)."; }
+# Hosts without a quickemu package (Fedora atomic, Bluefin) run it from a distrobox: scripts/vm/vm-box.sh.
+VM_BOX="${VM_BOX:-pwwv-vms}"
+box_db() { if command -v distrobox >/dev/null 2>&1; then distrobox "$@"; else distrobox-host-exec distrobox "$@"; fi; }
+box_exists() { box_db list --no-color 2>/dev/null | awk -F'|' '{gsub(/ /,"",$2); print $2}' | grep -qx "$VM_BOX"; }
+if ! command -v quickemu >/dev/null 2>&1; then
+  quickemu() { box_db enter "$VM_BOX" -- quickemu "$@"; }
+  quickget() { box_db enter "$VM_BOX" -- quickget "$@"; }
+fi
+need_quickemu() {
+  command -v quickemu >/dev/null 2>&1 && [[ "$(type -t quickemu)" == file ]] && return
+  box_exists || die "quickemu not found. Install your distribution's package, or run scripts/vm/vm-box.sh create (a distrobox with it)."
+}

@@ -5,7 +5,7 @@
 pub(crate) mod conn;
 mod handlers;
 mod keys;
-mod model;
+pub(crate) mod model;
 mod page;
 pub mod ui;
 mod ws;

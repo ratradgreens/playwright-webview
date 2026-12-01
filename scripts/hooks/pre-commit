@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-# Fast checks on every commit (a few seconds): Rust formatting, docs wording, and the in-page
-# script type check when it changed. scripts/check.sh runs the full set before a push.
+# Fast checks on every commit: Rust formatting, clippy on the crates with staged changes, docs wording,
+# and the in-page script type check when it changed. scripts/check.sh runs the full set before a push.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
 cargo fmt --all --check || { echo "run: cargo fmt --all" >&2; exit 1; }
+crates=()
+for dir in $(grep -o '^crates/[^/]*' <<<"$staged" | sort -u); do
+  [[ -f "$dir/Cargo.toml" ]] && crates+=(-p "$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)")
+done
+if (( ${#crates[@]} )); then
+  f="playwright-webview/automation"; [[ "$(uname -s)" == Linux ]] && f="$f,playwright-webview/webkitgtk"
+  cargo clippy -q "${crates[@]}" --features "$f" -- -D warnings
+fi
 scripts/lib/wording.sh
-if git diff --cached --name-only | grep -q '^injected/src/'; then npm run --silent typecheck -w injected; fi
+if grep -q '^injected/src/' <<<"$staged"; then npm run --silent typecheck -w injected; fi

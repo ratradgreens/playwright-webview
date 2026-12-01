@@ -9,7 +9,6 @@ usage() {
 }
 [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
 need_quickemu
-require_cmd quickget "quickget comes with quickemu."
 which="${1:-all}"
 mkdir -p "$VM_DIR"
 free_gb=$(df -Pk "$VM_DIR" | awk 'NR==2 {print int($4 / 1048576)}')
