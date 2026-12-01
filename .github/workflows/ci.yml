@@ -80,14 +80,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: End-to-end tests
+      - name: End-to-end tests and the WebView2 column of docs/platform-support.md
         shell: bash
-        run: scripts/test.sh e2e
-      - if: failure()
+        run: scripts/conformance.sh --check
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-results-windows
-          path: examples/e2e/test-results
+          path: |
+            examples/e2e/test-results
+            .playwright-webview/conformance-windows.json
+          include-hidden-files: true
           retention-days: 7
 
   msrv:
