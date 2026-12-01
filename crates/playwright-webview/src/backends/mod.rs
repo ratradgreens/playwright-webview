@@ -8,8 +8,14 @@ const PAGE_HOOKS: &str = r#"(()=>{const P=__POST__;if(!P||globalThis.__pwwvHooks
 #[cfg(all(target_os = "linux", feature = "webkitgtk"))]
 pub mod webkitgtk;
 
+#[cfg(any(all(target_os = "windows", feature = "webview2"), all(target_os = "android", feature = "android")))]
+mod cdp;
+
 #[cfg(all(target_os = "windows", feature = "webview2"))]
 pub mod webview2;
+
+#[cfg(all(target_os = "android", feature = "android"))]
+pub mod android;
 
 #[cfg(all(target_os = "macos", feature = "wkwebview"))]
 pub mod wkwebview;

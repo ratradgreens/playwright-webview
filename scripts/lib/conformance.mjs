@@ -1,5 +1,5 @@
 // Rewrites this platform's column of docs/platform-support.md from a Playwright JSON report.
-// Usage: node conformance.mjs <report.json> <linux|windows|macos> [--check]
+// Usage: node conformance.mjs <report.json> <linux|windows|macos|android> [--check]
 // A row becomes its label ("Works", or "Not supported" for a row whose tests check the error) when
 // every test mapped to it passed, "Partial" when some passed and some failed, "Fails" when none
 // passed, and stays as written when none of its tests ran. --check exits 1 instead of writing when
@@ -9,9 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const [reportPath, os, flag] = process.argv.slice(2);
-const column = { linux: 1, windows: 2, macos: 3 }[os];
+const column = { linux: 1, windows: 2, macos: 3, android: 4 }[os];
 if (!reportPath || !column) {
-  console.error('usage: node conformance.mjs <report.json> <linux|windows|macos> [--check]');
+  console.error('usage: node conformance.mjs <report.json> <linux|windows|macos|android> [--check]');
   process.exit(2);
 }
 

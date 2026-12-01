@@ -7,11 +7,14 @@ import net from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { appBin, engine, launchApp } from './app';
+import { android, appBin, engine, launchApp } from './app';
 
 const require = createRequire(import.meta.url);
 const CLIENT_UA = `Playwright/${require('@playwright/test/package.json').version} (x64; linux) node/22`;
 const bin = appBin;
+
+// These start the desktop app themselves or check host files and interfaces.
+test.skip(android, 'desktop app process');
 
 test('no server without PLAYWRIGHT_WEBVIEW=1', async () => {
   const env = { ...process.env };

@@ -16,6 +16,7 @@ include = ["src/**/*.rs", "src/**/*.js", "Cargo.toml", "README.md", "LICENSE", "
 default = []
 webkitgtk = ["dep:webkit2gtk", "dep:javascriptcore", "dep:glib"]
 webview2 = ["dep:webview2-com", "dep:windows", "dep:serde_json"]
+android = ["dep:serde_json"]
 wkwebview = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-web-kit", "dep:block2"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -26,6 +27,9 @@ glib = { workspace = true, optional = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = { workspace = true, optional = true }
 windows = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
 serde_json = { workspace = true, optional = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

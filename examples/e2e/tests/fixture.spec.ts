@@ -1,8 +1,9 @@
 // The playwright-webview/test fixture: `page` is the app's page.
 import { test, expect } from 'playwright-webview/test';
-import { appBin } from './app';
+import { android, appBin } from './app';
 
 test.use({ appExecutable: appBin });
+test.skip(android, 'the fixture starts a desktop app');
 
 test('fixture page is the app page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'wry-minimal' })).toBeVisible();

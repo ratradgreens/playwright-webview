@@ -1,0 +1,15 @@
+[package]
+name = "android-minimal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Smallest Android WebView app with playwright-webview attached."
+
+[lib]
+name = "pwwv_example"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+playwright-webview = { path = "../../crates/playwright-webview", features = ["automation", "android", "allow-release-builds"] }

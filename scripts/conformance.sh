@@ -9,7 +9,8 @@ usage() {
 }
 [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
 cd_root
-os="$(os_name)"
+# PWWV_ANDROID=1 drives examples/android-minimal on the adb device (see examples/e2e/tests/app.ts).
+if [[ "${PWWV_ANDROID:-}" == 1 ]]; then os=android; else os="$(os_name)"; fi
 out="$REPO_ROOT/.playwright-webview/conformance-$os.json"
 mkdir -p "$(dirname "$out")"
 log "running the e2e specs on $os"

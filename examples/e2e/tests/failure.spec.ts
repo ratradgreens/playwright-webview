@@ -3,7 +3,9 @@ import { test, expect, errors, type Browser } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
-import { appBin, engine } from './app';
+import { android, appBin, engine } from './app';
+
+test.skip(android, 'starts the desktop app process');
 
 test.describe.configure({ mode: 'serial' });
 

@@ -21,6 +21,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-minimal"
+version = "0.1.0"
+dependencies = [
+ "playwright-webview",
+]
+
+[[package]]
 name = "anes"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1895,6 +1902,7 @@ dependencies = [
  "gtk",
  "gtk-sys",
  "javascriptcore-rs",
+ "jni",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

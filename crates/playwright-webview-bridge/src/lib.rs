@@ -21,10 +21,18 @@ mod wkwebview;
 #[cfg(all(feature = "wkwebview", target_os = "macos"))]
 pub use wkwebview::Bridge;
 
+#[cfg(any(all(feature = "webview2", target_os = "windows"), all(feature = "android", target_os = "android")))]
+pub mod cdp;
+
 #[cfg(all(feature = "webview2", target_os = "windows"))]
 mod webview2;
 #[cfg(all(feature = "webview2", target_os = "windows"))]
 pub use webview2::Bridge;
+
+#[cfg(all(feature = "android", target_os = "android"))]
+mod android;
+#[cfg(all(feature = "android", target_os = "android"))]
+pub use android::Bridge;
 
 /// Errors returned by bridge calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
