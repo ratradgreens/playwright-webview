@@ -1,0 +1,63 @@
+tao 0.38.0: drain and coalesce GTK redraw notifications while the loop waits.
+Upstream: https://github.com/tauri-apps/tao/pull/1336 (issue #1335). Without it the unbounded draw
+channel grows by one entry per frame while ControlFlow::Wait sees no other event, which the soak
+would count as agent memory. Used only by scripts/soak.sh; drop once a tao release has the fix.
+
+diff --git a/src/platform_impl/linux/event_loop.rs b/src/platform_impl/linux/event_loop.rs
+index b4afc6e85..bf2e219b0 100644
+--- a/src/platform_impl/linux/event_loop.rs
++++ b/src/platform_impl/linux/event_loop.rs
+@@ -13,7 +13,7 @@ use std::{
+ };
+ 
+ use cairo::{RectangleInt, Region};
+-use crossbeam_channel::SendError;
++use crossbeam_channel::{SendError, TryRecvError};
+ use gdk::{Cursor, CursorType, EventKey, EventMask, ScrollDirection, WindowEdge, WindowState};
+ use gio::Cancellable;
+ use glib::MainContext;
+@@ -1102,7 +1102,7 @@ impl<T: 'static> EventLoop<T> {
+                 break code;
+               }
+               ControlFlow::Wait => {
+-                if !events.is_empty() {
++                if !events.is_empty() || !draws.is_empty() {
+                   callback(
+                     Event::NewEvents(StartCause::WaitCancelled {
+                       start: Instant::now(),
+@@ -1128,7 +1128,7 @@ impl<T: 'static> EventLoop<T> {
+                     &mut control_flow,
+                   );
+                   state = EventState::EventQueue;
+-                } else if !events.is_empty() {
++                } else if !events.is_empty() || !draws.is_empty() {
+                   callback(
+                     Event::NewEvents(StartCause::WaitCancelled {
+                       start,
+@@ -1173,12 +1173,25 @@ impl<T: 'static> EventLoop<T> {
+                 break code;
+               }
+               _ => {
+-                if let Ok(id) = draws.try_recv() {
++                // Limit this batch to the queued requests so callback-generated
++                // redraws remain for the next turn. Coalesce requests per window.
++                let mut seen = HashSet::new();
++                for _ in 0..draws.len() {
++                  let id = match draws.try_recv() {
++                    Ok(id) => id,
++                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
++                  };
++                  if !seen.insert(id) {
++                    continue;
++                  }
+                   callback(
+                     Event::RedrawRequested(RootWindowId(id)),
+                     window_target,
+                     &mut control_flow,
+                   );
++                  if let ControlFlow::ExitWithCode(_) = control_flow {
++                    break;
++                  }
+                 }
+                 callback(Event::RedrawEventsCleared, window_target, &mut control_flow);
+                 state = EventState::NewStart;

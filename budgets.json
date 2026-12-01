@@ -7,5 +7,6 @@
   "commandOverheadP50Ms": 1,
   "npmTarballBytes": 102400,
   "soakRssGrowthMb": 5,
+  "soakTotalRssGrowthMb": 128,
   "idleCpuPercent": 0.5
 }

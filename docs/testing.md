@@ -28,7 +28,7 @@ and every test in that worker shares it (see [Test fixture](test-fixture.md)).
 | --- | --- |
 | `scripts/budget.sh` | Binary size, in-page script size, attach time, idle CPU and per-command overhead against the limits in `budgets.json` and the last values in `budgets.baseline.json` (`--update-baseline` after a deliberate change) |
 | `scripts/pack-check.sh` | npm tarball contents and size |
-| `scripts/soak.sh [minutes]` | One app driven for a long time: no errors, memory growth within `soakRssGrowthMb` (`nightly.yml` runs 30 minutes) |
+| `scripts/soak.sh [minutes]` | One app driven for a long time: no errors, app process growth within `soakRssGrowthMb`, all processes within `soakTotalRssGrowthMb` (`nightly.yml` runs 30 minutes) |
 | `scripts/bench.sh` | `micro`: criterion benches of message decoding and encoding against the saved baseline; `agent [n]`: per-command time in a release build |
 | `scripts/profile.sh` | A samply CPU profile of the command workload (needs `kernel.perf_event_paranoid` 1 or lower) |
 | `scripts/bloat.sh` | What takes space in the binary (cargo-bloat, cargo-llvm-lines) |

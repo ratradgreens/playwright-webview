@@ -51,6 +51,19 @@ few MB; a run with tens of thousands adds hundreds. The test fixture starts one 
 splitting a very long run over more test files and workers, or restarting the app with a new
 `app` fixture scope, bounds it. The agent's own memory does not grow; `scripts/soak.sh` checks that.
 
+WebKitGTK 2.52 also keeps a copy of every key event in the app process, about 100 bytes per key
+press or release, whether or not anything on the page is editable. Real keyboard input does the same
+(measured with `xdotool` and the agent switched off), so it is not caused by how the agent sends keys.
+Ten thousand typed characters add about 2 MB; the same remedies apply.
+
+## The app's memory grows while the page animates (Linux, tao)
+
+tao 0.38 and older queue one redraw notification per GTK frame and, under `ControlFlow::Wait`, only
+take them off the queue when another event arrives, one per loop turn. A page that keeps repainting
+therefore grows the app process by about 16 bytes per frame, with or without this agent. The fix is
+[tao#1336](https://github.com/tauri-apps/tao/pull/1336); `scripts/soak.sh` builds with it
+(`scripts/patches/tao-redraw-queue.patch`) so that it measures the agent alone.
+
 ## Seeing what happens
 
 Set `PLAYWRIGHT_WEBVIEW_DEBUG=1` for the app. Every protocol message and bridge call is printed to
