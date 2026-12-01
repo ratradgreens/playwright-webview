@@ -39,17 +39,20 @@ reinstall macOS, then create a user. In System Settings, General, Sharing, turn 
 your key from the host:
 
 ```bash
-ssh-copy-id -p 22220 "$USER"@127.0.0.1
+ssh-copy-id -i ~/vms/vm_ed25519 -p 22220 "$USER"@127.0.0.1
 ```
 
-Windows: the install runs on its own. Then, in an administrator PowerShell in the VM:
+Windows: the install runs on its own. `create-vms.sh` adds a first-logon step that installs the
+OpenSSH server and authorizes the test-VM key (`~/vms/vm_ed25519`, made on first use), so once the
+desktop appears, `scripts/vm/provision-windows.sh` can connect. For a VM created before that step
+existed, run this in an administrator PowerShell in the VM:
 
 ```powershell
 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
 Start-Service sshd; Set-Service sshd -StartupType Automatic
 ```
 
-Then put your host's public key (`~/.ssh/id_ed25519.pub`) in the administrators' key file:
+Then put the test-VM public key (`~/vms/vm_ed25519.pub`) in the administrators' key file:
 
 ```powershell
 Set-Content C:\ProgramData\ssh\administrators_authorized_keys '<your public key>'

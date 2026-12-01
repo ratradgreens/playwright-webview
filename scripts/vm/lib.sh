@@ -16,9 +16,12 @@ vm_name() {
 vm_port() { case "$1" in macos) echo "${MACOS_SSH_PORT:-22220}" ;; windows) echo "${WINDOWS_SSH_PORT:-22221}" ;; esac; }
 # quickget's unattended Windows install creates the user Quickemu; on macOS you create the user.
 vm_user() { case "$1" in macos) echo "${MACOS_USER:-$USER}" ;; windows) echo "${WINDOWS_USER:-Quickemu}" ;; esac; }
+# A key only for the test VMs; create-vms.sh makes it and the Windows install authorizes it.
+VM_KEY="$VM_DIR/vm_ed25519"
 vm_ssh() {
   local os="$1"; shift
-  ssh -p "$(vm_port "$os")" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VM_DIR/known_hosts" \
+  local key=(); [[ -f "$VM_KEY" ]] && key=(-i "$VM_KEY")
+  ssh "${key[@]}" -p "$(vm_port "$os")" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VM_DIR/known_hosts" \
     -o ConnectTimeout=10 "$(vm_user "$os")@127.0.0.1" "$@"
 }
 # Hosts without a quickemu package (Fedora atomic, Bluefin) run it from a distrobox: scripts/vm/vm-box.sh.
