@@ -55,10 +55,12 @@ for (const s of report.suites ?? []) walk(s);
 
 const docPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../docs/platform-support.md');
 const before = fs.readFileSync(docPath, 'utf8');
+// Git on Windows checks the file out with CRLF; keep whichever line ending it has.
+const eol = before.includes('\r\n') ? '\r\n' : '\n';
 const summary = [];
 // Only the first table (the support matrix) is rewritten; later tables reuse row names.
 let table = 'before';
-const after = before.split('\n').map(line => {
+const after = before.split(eol).map(line => {
   if (table === 'before' && line.startsWith('| Feature')) table = 'in';
   else if (table === 'in' && !line.startsWith('|')) table = 'after';
   if (table !== 'in' || line.startsWith('| ---') || line.startsWith('| Feature')) return line;
@@ -73,7 +75,7 @@ const after = before.split('\n').map(line => {
   if (cell !== cells[column]) summary.push(`${cells[0]}: ${cells[column]} -> ${cell}`);
   cells[column] = cell;
   return `| ${cells.join(' | ')} |`;
-}).join('\n');
+}).join(eol);
 
 for (const [row, spec] of Object.entries(ROWS)) {
   if (!before.includes(`| ${row} |`)) console.error(`warn: row not found in platform-support.md: ${row}`);
