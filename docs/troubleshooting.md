@@ -54,7 +54,12 @@ splitting a very long run over more test files and workers, or restarting the ap
 WebKitGTK 2.52 also keeps a copy of every key event in the app process, about 100 bytes per key
 press or release, whether or not anything on the page is editable. Real keyboard input does the same
 (measured with `xdotool` and the agent switched off), so it is not caused by how the agent sends keys.
-Ten thousand typed characters add about 2 MB; the same remedies apply.
+Ten thousand typed characters add about 2 MB. Mouse buttons are kept too, about 50 bytes per press
+or release, so ten thousand clicks add about 1 MB. The same remedies apply.
+
+Script results reach the app process as JavaScript values in WebKit's shared context, which are
+freed only by its garbage collector. The agent asks for a collection every five seconds, so they do
+not pile up between commands.
 
 ## The app's memory grows while the page animates (Linux, tao)
 

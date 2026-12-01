@@ -92,6 +92,7 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
             webkit2gtk::ffi::webkit_get_micro_version()
         )
     };
+    collect_script_results(webview);
     let wv = webview.clone();
     agent::start(ui, "webkit", version, initial, move |shared| {
         let b = Rc::new(WebKit {
@@ -161,6 +162,31 @@ fn connect(b: &Rc<WebKit>, ucm: &webkit2gtk::UserContentManager) {
         } else {
             s.on_backend_event(BackendEvent::Page(text));
         }
+    });
+}
+
+unsafe extern "C" {
+    fn webkit_web_view_get_javascript_global_context(web_view: *mut webkit2gtk::ffi::WebKitWebView) -> *mut std::ffi::c_void;
+    fn JSGarbageCollect(ctx: *mut std::ffi::c_void);
+}
+
+/// Every script result reaches the app process as a JavaScript value in WebKit's shared context, and
+/// is only freed when that context's garbage collector runs. Driven by nothing but these small values,
+/// it rarely does, and the app grows by a few hundred bytes per command. Collect every few seconds
+/// while the webview lives; the context holds only those values, so a collection is cheap.
+fn collect_script_results(webview: &WebView) {
+    let weak = webview.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_secs(5), move || {
+        let Some(wv) = weak.upgrade() else { return glib::ControlFlow::Break };
+        // SAFETY: wv is a live WebKitWebView on its own (main) thread; the context belongs to WebKit
+        // and stays valid while the process runs.
+        unsafe {
+            let ctx = webkit_web_view_get_javascript_global_context(wv.to_glib_none().0);
+            if !ctx.is_null() {
+                JSGarbageCollect(ctx);
+            }
+        }
+        glib::ControlFlow::Continue
     });
 }
 

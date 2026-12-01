@@ -59,7 +59,6 @@ const fresh = () => page.setContent('<input id=i><button onclick="this.dataset.n
 await fresh();
 const steps = [
   () => page.evaluate(() => document.querySelectorAll('li').length),
-  () => page.locator('button').click(),
   () => page.locator('li').count(),
   () => page.getByRole('button', { name: 'go' }).textContent(),
   async () => (await page.evaluateHandle(() => ({ a: [1, 2, 3] }))).dispose(),
@@ -81,6 +80,9 @@ while (Date.now() < end) {
   // later keyboard.type would edit the input and add an undo step per iteration.
   // WebKitGTK keeps a copy of every key event for the life of the webview (about 100 bytes each,
   // measured with real X input and no agent), so typing also runs at a test suite's rate.
+  // Mouse button events are kept the same way (about 50 bytes per press or release), so click every
+  // fifth iteration: still thousands of clicks per run.
+  if (iteration % 5 === 0) { await page.locator('button').click().catch(e => { errors++; firstError ||= String(e.message).split('\n')[0]; }); commands++; }
   if (iteration % 50 === 10) { await page.keyboard.type('ab').catch(e => { errors++; firstError ||= String(e.message).split('\n')[0]; }); commands++; }
   if (iteration % 50 === 25) { await page.locator('#i').fill('soak ' + iteration).then(() => page.evaluate(() => document.activeElement?.blur())).catch(e => { errors++; firstError ||= String(e.message).split('\n')[0]; }); commands++; }
   if (iteration % 20 === 0) { await page.screenshot(); commands++; }
