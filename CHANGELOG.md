@@ -11,6 +11,14 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 - Generic host-to-page bridge crate and generated protocol types crate.
 - `scripts/compare.sh` and [Compared with stock Playwright](docs/comparison.md): disk, start, per-command
   time, memory and idle CPU against Playwright's own Chromium and WebKit.
+- WebView2 backend (Windows), not yet verified end to end: CDP through `CallDevToolsProtocolMethod`,
+  an isolated world per document, input through `Input.dispatch*`, dialogs with deferrals. It reports
+  as `chromium`; the npm `connect()` picks the engine for the platform. CI runs the e2e suite on
+  `windows-latest`.
+- WKWebView backend (macOS), not yet verified end to end: calls in a named `WKContentWorld`, proxied
+  navigation and UI delegates that forward to the app's own, synthesized `NSEvent` input, snapshots.
+- `scripts/vm/qmp.py`: screenshots, clicks and typing in a headless test VM over QMP. `create-vms.sh`
+  checks every download and says which files need a manual browser download.
 - Contributor tooling: `scripts/dev-container.sh` (a distrobox with the build dependencies),
   `scripts/vm/vm-box.sh` (quickemu in a distrobox), criterion benchmarks, a budget baseline, DOM tests
   that run in the real webview.

@@ -16,7 +16,7 @@ const endpoint = await new Promise((resolve, reject) => {
 });
 
 /** Resident memory in KB of a process and all its descendants, or null where it cannot be read. */
-function rssKb(pid) {
+function rssKb(pid, byName = {}) {
   if (process.platform === 'linux') {
     const children = new Map();
     for (const d of fs.readdirSync('/proc')) {
@@ -29,7 +29,13 @@ function rssKb(pid) {
     }
     let total = 0;
     const walk = p => {
-      try { total += Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${p}/status`, 'utf8'))?.[1] ?? 0); } catch {}
+      try {
+        const st = fs.readFileSync(`/proc/${p}/status`, 'utf8');
+        const kb = Number(/VmRSS:\s+(\d+)/.exec(st)?.[1] ?? 0);
+        const name = /Name:\s+(\S+)/.exec(st)?.[1] ?? '?';
+        total += kb;
+        byName[name] = (byName[name] ?? 0) + kb;
+      } catch {}
       for (const c of children.get(p) ?? []) walk(c);
     };
     walk(pid);
@@ -79,7 +85,7 @@ while (Date.now() < end) {
     try { await s(); } catch (e) { errors++; firstError ||= String(e?.message ?? e).split('\n')[0]; }
     commands++;
   }
-  if (Date.now() >= nextSample) { samples.push({ t: Date.now(), kb: rssKb(app.pid), warm: Date.now() >= warmEnd }); nextSample = Date.now() + 5000; }
+  if (Date.now() >= nextSample) { const by = {}; samples.push({ t: Date.now(), kb: rssKb(app.pid, by), by, warm: Date.now() >= warmEnd }); nextSample = Date.now() + 5000; }
 }
 await browser.close();
 app.kill();
@@ -88,10 +94,18 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
 const warm = samples.filter(s => s.warm && s.kb !== null).map(s => s.kb);
 const third = Math.max(1, Math.floor(warm.length / 3));
 const startKb = median(warm.slice(0, third)), endKb = median(warm.slice(-third));
+// Growth per process name (Linux), to tell the agent's own memory from the web process's.
+const warmBy = samples.filter(s => s.warm && s.kb !== null);
+const names = [...new Set(warmBy.flatMap(s => Object.keys(s.by)))];
+const byProcessMb = Object.fromEntries(names.map(n => {
+  const v = warmBy.map(s => s.by[n] ?? 0), t = Math.max(1, Math.floor(v.length / 3));
+  return [n, +((median(v.slice(-t)) - median(v.slice(0, t))) / 1024).toFixed(1)];
+}));
 console.log(JSON.stringify({
   minutes, iterations: iteration, commands, errors, firstError,
   rssStartMb: startKb === null ? null : +(startKb / 1024).toFixed(1),
   rssEndMb: endKb === null ? null : +(endKb / 1024).toFixed(1),
   growthMb: startKb === null || endKb === null ? null : +((endKb - startKb) / 1024).toFixed(1),
+  byProcessMb,
   panicked: /panicked/.test(stderr),
 }));

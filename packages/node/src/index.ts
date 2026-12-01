@@ -33,10 +33,16 @@ export interface LaunchAppOptions {
   stdio?: 'inherit' | 'ignore';
 }
 
+/** The Playwright browser type that matches the system webview: Chromium for WebView2 (Windows),
+ * WebKit for WebKitGTK and WKWebView. */
+export function engine(platform: string = process.platform): 'chromium' | 'webkit' {
+  return platform === 'win32' ? 'chromium' : 'webkit';
+}
+
 /** Connects to a running app's endpoint (`ws://127.0.0.1:PORT/TOKEN`). */
 export async function connect(endpoint: string, opts: { timeout?: number } = {}): Promise<Connection> {
-  const { webkit } = await import('playwright-core');
-  const browser = await webkit.connect(endpoint, { timeout: opts.timeout ?? 30_000 });
+  const pw = await import('playwright-core');
+  const browser = await pw[engine()].connect(endpoint, { timeout: opts.timeout ?? 30_000 });
   const context = browser.contexts()[0];
   const page = context.pages()[0];
   return { browser, context, page };

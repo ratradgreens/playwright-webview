@@ -12,7 +12,18 @@ os="$1"; name="$(vm_name "$os")"; port="$(vm_port "$os")"
 cd "$VM_DIR"
 [[ -f "$name.conf" ]] || die "$VM_DIR/$name.conf not found; run scripts/vm/create-vms.sh $os first"
 display=none; [[ "${SHOW:-}" == 1 ]] && display=sdl
-quickemu --vm "$name.conf" --display "$display" --ssh-port "$port"
+# QMP lets scripts/vm/qmp.py take screenshots and click in a VM that has no window.
+extra="-qmp unix:$VM_DIR/$name/qmp.sock,server=on,wait=off"
+# macOS hangs at the Apple logo with quickemu's "-cpu host" on hybrid Intel CPUs (12th gen and
+# later); QEMU uses the last -cpu given, so pass the model OSX-KVM uses. MACOS_CPU=host skips this.
+if [[ "$os" == macos && "${MACOS_CPU:-}" != host ]] && grep -q GenuineIntel /proc/cpuinfo; then
+  extra+=" -cpu ${MACOS_CPU:-Haswell-noTSX,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+aes,+xsave,+xsaveopt,check}"
+fi
+# macOS also hangs after loading the kernel while q35's ACPI PCI hotplug is on (QEMU 6.1 and later).
+[[ "$os" == macos ]] && extra+=" -global ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off"
+# Anything else for QEMU (later options win), for example VM_EXTRA_ARGS="-smp 4,cores=4,threads=1".
+[[ -n "${VM_EXTRA_ARGS:-}" ]] && extra+=" $VM_EXTRA_ARGS"
+quickemu --vm "$name.conf" --display "$display" --ssh-port "$port" --extra_args "$extra"
 ok "$name is starting"
 # QEMU's user-mode forward listens on every interface; say so when the LAN could reach it.
 sleep 1
@@ -21,4 +32,5 @@ if command -v ss >/dev/null && ss -Hltn "sport = :$port" | awk '{print $4}' | gr
   warn "  sudo firewall-cmd --add-rich-rule='rule family=ipv4 port port=$port protocol=tcp reject' (add --permanent to keep it)"
 fi
 echo "ssh: ssh -p $port $(vm_user "$os")@127.0.0.1"
+echo "screen: scripts/vm/qmp.py $VM_DIR/$name/qmp.sock shot screen.png (click X Y, type TEXT, key ret)"
 echo "stop: scripts/vm/stop-vm.sh $os"

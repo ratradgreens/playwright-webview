@@ -29,7 +29,7 @@ allow-release-builds = []
 # Exposes internal message encoding for benches/ (criterion). Not for applications.
 bench = ["automation"]
 # Accept a wry::WebView in attach(). Selects the system webview backend for the target OS.
-wry = ["dep:wry", "webkitgtk"]
+wry = ["dep:wry", "webkitgtk", "webview2", "wkwebview"]
 webkitgtk = [
   "dep:webkit2gtk",
   "dep:gtk",
@@ -42,8 +42,18 @@ webkitgtk = [
   "dep:javascriptcore",
   "playwright-webview-bridge?/webkitgtk",
 ]
-webview2 = []
-wkwebview = []
+webview2 = ["dep:webview2-com", "dep:windows", "playwright-webview-bridge?/webview2"]
+wkwebview = [
+  "dep:objc2",
+  "dep:objc2-foundation",
+  "dep:objc2-app-kit",
+  "dep:objc2-web-kit",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:block2",
+  "dep:dispatch2",
+  "playwright-webview-bridge?/wkwebview",
+]
 android = []
 
 [dependencies]
@@ -66,6 +76,20 @@ glib-sys = { workspace = true, optional = true }
 gobject-sys = { workspace = true, optional = true }
 cairo-rs = { workspace = true, optional = true }
 javascriptcore = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = { workspace = true, optional = true }
+windows = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true }
+objc2-web-kit = { workspace = true, optional = true }
+objc2-core-foundation = { workspace = true, optional = true }
+objc2-core-graphics = { workspace = true, optional = true }
+block2 = { workspace = true, optional = true }
+dispatch2 = { workspace = true, optional = true }
 
 [package.metadata.docs.rs]
 features = ["automation", "webkitgtk"]

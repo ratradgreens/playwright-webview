@@ -53,7 +53,8 @@ e2e() {
   npm run --silent build -w packages/node >/dev/null
   node injected/build.mjs --tests >/dev/null
   cargo build -p wry-minimal
-  export APP_BIN="${APP_BIN:-$(target_dir)/debug/wry-minimal}"
+  local exe=""; [[ "$(os_name)" == windows ]] && exe=.exe
+  export APP_BIN="${APP_BIN:-$(target_dir)/debug/wry-minimal$exe}"
   # The specs close the apps they start; no global pkill, which would also end other running apps.
   (cd examples/e2e && with_display npx playwright test "$@")
 }

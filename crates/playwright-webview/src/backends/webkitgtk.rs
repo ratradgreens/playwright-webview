@@ -19,9 +19,6 @@ use webkit2gtk::{
 };
 use webkit2gtk::{UserContentManagerExt, WebViewExt};
 
-/// Main-world document-start script: reports DOMContentLoaded, console calls and page errors.
-const PAGE_HOOKS: &str = r#"(()=>{const P=globalThis.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvpage;if(!P||globalThis.__pwwvHooks)return;globalThis.__pwwvHooks=1;const s=v=>{try{P.postMessage(JSON.stringify(v))}catch(e){}};document.addEventListener('DOMContentLoaded',()=>s({e:'dcl'}),{once:true});const f=a=>{try{return typeof a==='string'?a:a instanceof Error?String(a):typeof a==='object'&&a!==null?(a instanceof Node?'JSHandle@node':JSON.stringify(a)):String(a)}catch(e){return String(a)}};const C=console;for(const t of['log','debug','info','error','warn','dir','dirxml','table','trace','clear','count','assert','timeEnd'])if(typeof C[t]==='function'){const o=C[t];C[t]=function(...a){if(t!=='assert'||!a[0]){const r=t==='assert'?a.slice(1):a;const st=(new Error().stack||'').split('\n')[1]||'';const m=/(\S+):(\d+):(\d+)/.exec(st)||[];s({e:'console',type:t==='warn'?'warning':t==='dir'||t==='dirxml'?t:t==='timeEnd'?'timeEnd':t,text:r.map(f).join(' '),args:r.map(f),url:m[1]||location.href,line:+(m[2]||0),column:+(m[3]||0)})}return o.apply(this,a)}}addEventListener('error',e=>{const x=e.error;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||e.message,stack:x&&x.stack||'',url:e.filename||location.href,line:e.lineno||0,column:e.colno||0})});addEventListener('unhandledrejection',e=>{const x=e.reason;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||String(x),stack:x&&x.stack||''})})})();"#;
-
 struct WebKit {
     bridge: Bridge,
     webview: WebView,
@@ -69,7 +66,13 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
     let bridge = Bridge::install(webview, BridgeOptions { name: "pwwv", payload: INJECTED });
     let ucm = webview.user_content_manager().ok_or(Error::Unsupported("webview has no user content manager"))?;
     ucm.register_script_message_handler("pwwvpage");
-    ucm.add_script(&UserScript::new(PAGE_HOOKS, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
+    ucm.add_script(&UserScript::new(
+        &super::PAGE_HOOKS.replace("__POST__", "globalThis.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvpage"),
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        &[],
+        &[],
+    ));
 
     let ui = ui::Ui::new(|f| glib::MainContext::default().invoke(f));
     let (w, h) = (webview.allocated_width(), webview.allocated_height());

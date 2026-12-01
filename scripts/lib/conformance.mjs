@@ -6,6 +6,7 @@
 // the file would change.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [reportPath, os, flag] = process.argv.slice(2);
 const column = { linux: 1, windows: 2, macos: 3 }[os];
@@ -52,7 +53,7 @@ const walk = suite => {
 };
 for (const s of report.suites ?? []) walk(s);
 
-const docPath = path.join(path.dirname(new URL(import.meta.url).pathname), '../../docs/platform-support.md');
+const docPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../docs/platform-support.md');
 const before = fs.readFileSync(docPath, 'utf8');
 const summary = [];
 // Only the first table (the support matrix) is rewritten; later tables reuse row names.

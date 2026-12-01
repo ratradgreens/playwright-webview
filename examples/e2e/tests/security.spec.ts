@@ -1,5 +1,5 @@
 // The server's safety rules: env gate, token, client version check, one client, loopback only.
-import { test, expect, webkit } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -7,12 +7,11 @@ import net from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { launchApp } from './app';
+import { appBin, engine, launchApp } from './app';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
 const require = createRequire(import.meta.url);
 const CLIENT_UA = `Playwright/${require('@playwright/test/package.json').version} (x64; linux) node/22`;
-const bin = process.env.APP_BIN || path.join(root, 'target/debug/wry-minimal');
+const bin = appBin;
 
 test('no server without PLAYWRIGHT_WEBVIEW=1', async () => {
   const env = { ...process.env };
@@ -34,7 +33,7 @@ test('endpoint file, wrong token and wrong client version are refused', async ()
     expect(fs.readFileSync(file, 'utf8')).toContain(endpoint);
     expect(endpoint).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{20,}$/);
     const bad = endpoint.replace(/\/[^/]+$/, '/wrongtoken');
-    await expect(webkit.connect(bad, { timeout: 3000 })).rejects.toThrow();
+    await expect(engine.connect(bad, { timeout: 3000 })).rejects.toThrow();
     expect((await upgrade(bad, CLIENT_UA)).status).toBe(401);
     const res = await upgrade(endpoint, 'Playwright/1.40.0 (x64; linux) node/20');
     expect(res.status).toBe(428);

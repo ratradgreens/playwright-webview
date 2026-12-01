@@ -16,6 +16,16 @@ mod webkitgtk;
 #[cfg(all(feature = "webkitgtk", target_os = "linux"))]
 pub use webkitgtk::Bridge;
 
+#[cfg(all(feature = "wkwebview", target_os = "macos"))]
+mod wkwebview;
+#[cfg(all(feature = "wkwebview", target_os = "macos"))]
+pub use wkwebview::Bridge;
+
+#[cfg(all(feature = "webview2", target_os = "windows"))]
+mod webview2;
+#[cfg(all(feature = "webview2", target_os = "windows"))]
+pub use webview2::Bridge;
+
 /// Errors returned by bridge calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeError {

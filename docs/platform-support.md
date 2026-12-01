@@ -4,6 +4,13 @@ Each row is a Playwright feature. "Works" means the end-to-end suite covers it o
 "Planned" means the phase for that platform has not been done. "Not supported" means the webview has
 no way to do it; the command returns an error that names the platform.
 
+Status of the next backends (unreleased): the WebView2 backend (Chrome DevTools Protocol through
+WebView2's own API, so it reports as `chromium`) and the WKWebView backend (named content world,
+proxied navigation and UI delegates, synthesized `NSEvent`s) are written and build for their
+targets. Their columns change to "Works" only when the end-to-end suite passes on them: on Windows
+in the `windows-e2e` CI job, on macOS in a test VM or on Apple hardware. Until then they are
+"Planned".
+
 | Feature | WebKitGTK (Linux) | WebView2 (Windows) | WKWebView (macOS) | Android WebView | WKWebView (iOS) |
 | --- | --- | --- | --- | --- | --- |
 | Connect with `webkit.connect` | Works | Planned | Planned | Planned | Planned |

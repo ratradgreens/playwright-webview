@@ -4,9 +4,10 @@ import { test, expect, type Browser } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { launchApp } from './app';
 
-const bundle = new URL('../../../.playwright-webview/injected-dom-tests.js', import.meta.url).pathname;
+const bundle = fileURLToPath(new URL('../../../.playwright-webview/injected-dom-tests.js', import.meta.url));
 let browser: Browser;
 let app: ChildProcess;
 

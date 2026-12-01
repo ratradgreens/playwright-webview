@@ -1,9 +1,9 @@
 // Failure and robustness: errors are Playwright-shaped, nothing hangs, and the agent never panics.
-import { test, expect, webkit, errors, type Browser } from '@playwright/test';
+import { test, expect, errors, type Browser } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
-import { appBin } from './app';
+import { appBin, engine } from './app';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -37,7 +37,7 @@ async function connect(endpoint: string): Promise<Browser> {
   const until = Date.now() + 5000;
   for (;;) {
     try {
-      return await webkit.connect(endpoint, { timeout: 2000 });
+      return await engine.connect(endpoint, { timeout: 2000 });
     } catch (e) {
       if (Date.now() > until) throw e;
       await new Promise(r => setTimeout(r, 100));

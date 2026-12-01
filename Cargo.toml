@@ -45,6 +45,18 @@ gobject-sys = "0.22"
 javascriptcore = { package = "javascriptcore-rs", version = "2" }
 cairo-rs = { version = "0.22", default-features = false, features = ["png"] }
 wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+# macOS (WKWebView). Versions match wry 0.58.
+objc2 = "0.6.4"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSString", "NSDictionary", "NSError", "NSNull", "NSValue", "NSURL", "NSURLRequest", "NSBundle", "NSNotification", "NSOperation", "NSProcessInfo", "NSEnumerator", "NSObject", "NSData", "NSDate", "NSGeometry", "NSArray"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "NSView", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSApplication", "NSScreen", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGRemoteOperation", "CGEventSource"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandler", "WKFrameInfo", "WKUserScript", "WKSnapshotConfiguration", "WKNavigationDelegate", "WKNavigation", "WKUIDelegate", "WKNavigationAction", "WKWindowFeatures", "WKSecurityOrigin"] }
+# Windows (WebView2). Versions match wry 0.58.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"] }
 
 # Profile for artifacts we ship (napi addon, example measurements).
 [profile.release]

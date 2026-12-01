@@ -31,7 +31,14 @@ mod error;
 pub use error::Error;
 
 // The bridge is used by each backend; on targets without one yet it is linked but unused.
-#[cfg(all(feature = "automation", not(all(target_os = "linux", feature = "webkitgtk"))))]
+#[cfg(all(
+    feature = "automation",
+    not(any(
+        all(target_os = "linux", feature = "webkitgtk"),
+        all(target_os = "windows", feature = "webview2"),
+        all(target_os = "macos", feature = "wkwebview")
+    ))
+))]
 use playwright_webview_bridge as _;
 
 #[cfg(feature = "automation")]

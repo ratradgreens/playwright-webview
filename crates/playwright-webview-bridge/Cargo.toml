@@ -15,11 +15,24 @@ include = ["src/**/*.rs", "src/**/*.js", "Cargo.toml", "README.md", "LICENSE", "
 [features]
 default = []
 webkitgtk = ["dep:webkit2gtk", "dep:javascriptcore", "dep:glib"]
+webview2 = ["dep:webview2-com", "dep:windows", "dep:serde_json"]
+wkwebview = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-web-kit", "dep:block2"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { workspace = true, optional = true }
 javascriptcore = { workspace = true, optional = true }
 glib = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = { workspace = true, optional = true }
+windows = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
+objc2-web-kit = { workspace = true, optional = true }
+block2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

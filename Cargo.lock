@@ -1552,6 +1552,7 @@ dependencies = [
  "bitflags",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
 ]
 
@@ -1883,7 +1884,9 @@ name = "playwright-webview"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "cairo-rs",
+ "dispatch2",
  "gdk-sys",
  "getrandom 0.3.4",
  "glib",
@@ -1892,12 +1895,20 @@ dependencies = [
  "gtk",
  "gtk-sys",
  "javascriptcore-rs",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-web-kit",
  "playwright-webview-bridge",
  "playwright-webview-protocol",
  "serde",
  "serde_json",
  "tungstenite",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
  "wry",
 ]
 
@@ -1913,10 +1924,17 @@ dependencies = [
 name = "playwright-webview-bridge"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "glib",
  "javascriptcore-rs",
+ "objc2",
+ "objc2-foundation",
+ "objc2-web-kit",
  "proptest",
+ "serde_json",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
