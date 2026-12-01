@@ -10,7 +10,7 @@ Playwright had launched. The JavaScript, Python and Rust (`playwright-rs`) clien
 | Webview | Platform | Status |
 | --- | --- | --- |
 | WebKitGTK 4.1 | Linux | Works (Phase 1) |
-| WebView2 | Windows | Planned |
+| WebView2 | Windows | Works (in `main`, unreleased) |
 | Android WebView | Android | Planned |
 | WKWebView | macOS | Planned |
 | WKWebView | iOS | Planned |

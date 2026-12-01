@@ -83,7 +83,7 @@ test('saves', async ({ page }) => {
     <h2 class="text-sm font-medium">Platforms</h2>
     <ul class="text-muted-foreground grid gap-1 text-sm sm:grid-cols-2">
       <li><span class="text-foreground">Linux</span>, WebKitGTK 4.1: works</li>
-      <li><span class="text-foreground">Windows</span>, WebView2: planned</li>
+      <li><span class="text-foreground">Windows</span>, WebView2: works (next release)</li>
       <li><span class="text-foreground">macOS</span>, WKWebView: planned</li>
       <li><span class="text-foreground">Android</span>, Android WebView: planned</li>
     </ul>

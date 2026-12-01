@@ -4,34 +4,33 @@ Each row is a Playwright feature. "Works" means the end-to-end suite covers it o
 "Planned" means the phase for that platform has not been done. "Not supported" means the webview has
 no way to do it; the command returns an error that names the platform.
 
-Status of the next backends (unreleased): the WebView2 backend (Chrome DevTools Protocol through
-WebView2's own API, so it reports as `chromium`) and the WKWebView backend (named content world,
-proxied navigation and UI delegates, synthesized `NSEvent`s) are written and build for their
-targets. Their columns change to "Works" only when the end-to-end suite passes on them: on Windows
-in the `windows-e2e` CI job, on macOS in a test VM or on Apple hardware. Until then they are
-"Planned".
+The WebView2 backend (Chrome DevTools Protocol through WebView2's own API, so it reports as
+`chromium`) passes the end-to-end suite in the `windows-e2e` CI job and is in `main`, not yet in a
+release. The WKWebView backend (named content world, proxied navigation and UI delegates,
+synthesized `NSEvent`s) is written and builds for macOS; its column changes to "Works" only when the
+suite passes on it, in a test VM or on Apple hardware. Until then it is "Planned".
 
 | Feature | WebKitGTK (Linux) | WebView2 (Windows) | WKWebView (macOS) | Android WebView | WKWebView (iOS) |
 | --- | --- | --- | --- | --- | --- |
-| Connect with `webkit.connect` | Works | Planned | Planned | Planned | Planned |
-| `goto`, `reload`, `goBack`, `goForward` | Works | Planned | Planned | Planned | Planned |
-| `setContent`, `content` | Works | Planned | Planned | Planned | Planned |
-| Locators: CSS, text, role, label, test id, XPath, chains, filters | Works | Planned | Planned | Planned | Planned |
-| Actions: click, fill, press, type, check, select, hover, drag | Works | Planned | Planned | Planned | Planned |
-| File inputs (`setInputFiles`) | Works | Planned | Planned | Planned | Planned |
-| `expect` matchers with auto-retry | Works | Planned | Planned | Planned | Planned |
-| `evaluate`, `evaluateHandle`, element handles, `page.$`, `page.$$` | Works | Planned | Planned | Planned | Planned |
-| Keyboard and mouse | Works | Planned | Planned | Planned | Planned |
+| Connect with `webkit.connect` | Works | Works | Planned | Planned | Planned |
+| `goto`, `reload`, `goBack`, `goForward` | Works | Works | Planned | Planned | Planned |
+| `setContent`, `content` | Works | Works | Planned | Planned | Planned |
+| Locators: CSS, text, role, label, test id, XPath, chains, filters | Works | Works | Planned | Planned | Planned |
+| Actions: click, fill, press, type, check, select, hover, drag | Works | Works | Planned | Planned | Planned |
+| File inputs (`setInputFiles`) | Works | Works | Planned | Planned | Planned |
+| `expect` matchers with auto-retry | Works | Works | Planned | Planned | Planned |
+| `evaluate`, `evaluateHandle`, element handles, `page.$`, `page.$$` | Works | Works | Planned | Planned | Planned |
+| Keyboard and mouse | Works | Works | Planned | Planned | Planned |
 | Undo and redo with `Control+Z` / `Control+Shift+Z` | Not yet | Planned | Planned | Planned | Planned |
-| Screenshots of page and elements (PNG) | Works | Planned | Planned | Planned | Planned |
+| Screenshots of page and elements (PNG) | Works | Works | Planned | Planned | Planned |
 | Screenshots as JPEG | Not yet | Planned | Planned | Planned | Planned |
-| Dialogs (`alert`, `confirm`, `prompt`) | Works | Planned | Planned | Planned | Planned |
-| Console messages and page errors | Works | Planned | Planned | Planned | Planned |
-| `addInitScript` | Works | Planned | Planned | Planned | Planned |
-| `addScriptTag`, `addStyleTag` with inline content | Works | Planned | Planned | Planned | Planned |
+| Dialogs (`alert`, `confirm`, `prompt`) | Works | Works | Planned | Planned | Planned |
+| Console messages and page errors | Works | Works | Planned | Planned | Planned |
+| `addInitScript` | Works | Works | Planned | Planned | Planned |
+| `addScriptTag`, `addStyleTag` with inline content | Works | Works | Planned | Planned | Planned |
 | `addScriptTag`, `addStyleTag` with `url` | Not yet | Planned | Planned | Planned | Planned |
 | File inputs with a directory | Not yet | Planned | Planned | Planned | Planned |
-| `setViewportSize` | Works | Planned | Planned | Planned | Planned |
+| `setViewportSize` | Works | Works | Planned | Planned | Planned |
 | Frames other than the main frame | Not yet | Planned | Planned | Planned | Planned |
 | `newContext`, `newPage` | Not supported | Not supported | Not supported | Not supported | Not supported |
 | Network interception (`route`), HAR | Not supported | Planned | Not supported | Planned | Not supported |
