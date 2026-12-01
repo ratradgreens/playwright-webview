@@ -8,7 +8,7 @@ use crate::agent::{self, INJECTED, PageState, Shared};
 use crate::{Error, Handle};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, NSObject, ProtocolObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSScreen};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -318,6 +318,37 @@ pub fn attach(webview: &WKWebView) -> Result<Handle, Error> {
     })
 }
 
+/// WebKit updates `:hover` and hit-tests mouse moves only while its window is the key window, and a
+/// window is key only while its app is active. An app tested in the background (a CI runner, or behind
+/// the developer's terminal) never is, so mouse moves would only reach scrollbars. Give this one window
+/// a subclass that reports key and ask WebKit to read it again. The app is not activated, so it does
+/// not take focus from anything.
+fn report_key(window: &objc2_app_kit::NSWindow) {
+    unsafe extern "C" {
+        fn object_setClass(obj: *mut AnyObject, cls: *const AnyClass) -> *const AnyClass;
+    }
+    extern "C-unwind" fn is_key(_: &AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+    let obj: &AnyObject = window.as_ref();
+    let base = obj.class();
+    if base.name().to_bytes().starts_with(b"PWWVKeyWindow_") {
+        return;
+    }
+    let Ok(name) = std::ffi::CString::new(format!("PWWVKeyWindow_{}", base.name().to_string_lossy())) else { return };
+    let cls = AnyClass::get(&name).or_else(|| {
+        let mut b = ClassBuilder::new(&name, base)?;
+        unsafe { b.add_method(sel!(isKeyWindow), is_key as extern "C-unwind" fn(_, _) -> _) };
+        Some(b.register())
+    });
+    let Some(cls) = cls else { return };
+    unsafe {
+        object_setClass(obj as *const AnyObject as *mut AnyObject, cls);
+        NSNotificationCenter::defaultCenter()
+            .postNotificationName_object(&NSString::from_str("NSWindowDidBecomeKeyNotification"), Some(obj));
+    }
+}
+
 fn user_script(mtm: MainThreadMarker, source: &str) -> Retained<WKUserScript> {
     unsafe {
         WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
@@ -407,6 +438,9 @@ impl Mac {
         if let Some(w) = self.webview.window() {
             w.makeFirstResponder(Some(&self.webview));
             w.makeKeyWindow();
+            if !w.isKeyWindow() {
+                report_key(&w);
+            }
         }
     }
 
