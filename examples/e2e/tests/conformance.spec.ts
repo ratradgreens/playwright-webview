@@ -221,7 +221,8 @@ test('host IPC sees only the page\'s own messages', async () => {
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end(req.url === '/frame'
       ? `<button onclick="console.log('in frame')">f</button>`
-      : `<p>host ipc</p><iframe src="/frame"></iframe>`);
+      : `<p>host ipc</p><button id="ipc" onclick="window.ipc.postMessage('from the page')">ipc</button>` +
+        `<iframe src="/frame"></iframe>`);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -243,8 +244,9 @@ test('host IPC sees only the page\'s own messages', async () => {
     }
     await page.waitForTimeout(1000);
     expect(host).toEqual([]);
-    // The host's own IPC still works.
-    await page.evaluate(() => (window as unknown as { ipc: { postMessage(s: string): void } }).ipc.postMessage('from the page'));
+    // The host's own IPC still works. Called by the page itself: `page.evaluate` may run in an isolated
+    // world that cannot see the host's `window.ipc` (WKWebView).
+    await page.click('#ipc');
     await expect.poll(() => host).toEqual(['host ipc: from the page']);
   } finally {
     page.off('console', onConsole);
