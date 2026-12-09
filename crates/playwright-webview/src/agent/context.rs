@@ -1,5 +1,6 @@
 //! BrowserContext commands and context-wide state: init scripts for every page, `newPage`, bindings
-//! (`exposeBinding` / `exposeFunction`) and the events pages post for them.
+//! (`exposeBinding` / `exposeFunction`), routes, and the events pages post for them. Cookies and
+//! `context.request` are in `network.rs`.
 
 use super::conn::{ConnHandle, Incoming};
 use super::handlers::{ProtoError, Reply};
@@ -57,6 +58,9 @@ pub fn command(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, m: &str) -> 
             Ok("{}".into())
         }
         "newPage" => new_page(core, msg),
+        "cookies" => super::network::cookies(core, msg),
+        "addCookies" => super::network::add_cookies(core, msg),
+        "clearCookies" => super::network::clear_cookies(core, msg),
         "createTempFiles" => page::create_temp_files(core, conn, msg),
         "close" => Ok("{}".into()),
         "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => Ok("{}".into()),
@@ -329,13 +333,6 @@ pub fn request_command(_core: &Arc<Core>, _conn: &ConnHandle, _msg: &Incoming, m
         // Responses of routed requests are not reported; the client treats a missing one as "none".
         "response" => Ok("{}".into()),
         _ => Err(ProtoError::unsupported("Request", m)),
-    }
-}
-
-pub fn api_request(_core: &Arc<Core>, _conn: &ConnHandle, _msg: &Incoming, m: &str) -> Reply {
-    match m {
-        "dispose" => Ok("{}".into()),
-        _ => Err(ProtoError::unsupported("APIRequestContext", m)),
     }
 }
 

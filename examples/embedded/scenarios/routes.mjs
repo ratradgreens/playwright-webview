@@ -41,18 +41,18 @@ await check('handler sees method, headers and postData; continue with a new body
   });
   const x = await xhr('POST', echo + '/echo/xhr', 'original', { 'x-test': 'hdr' });
   const j = JSON.parse(x.text);
-  eq([j.path, j.method, j.body, j.x], ['/echo/xhr', 'POST', 'changed', 'hdr'], 'xhr server');
+  eq([j.path, j.method, j.body, j.headers['x-test']], ['/echo/xhr', 'POST', 'changed', 'hdr'], 'xhr server');
   const f = await fetchJson(echo + '/echo/fetch', { method: 'POST', body: 'original', headers: { 'x-test': 'hdr' } });
-  eq([f.j.path, f.j.method, f.j.body, f.j.x], ['/echo/fetch', 'POST', 'changed', 'hdr'], 'fetch server');
+  eq([f.j.path, f.j.method, f.j.body, f.j.headers['x-test']], ['/echo/fetch', 'POST', 'changed', 'hdr'], 'fetch server');
   eq(seen, [{ method: 'POST', body: 'original', x: 'hdr' }, { method: 'POST', body: 'original', x: 'hdr' }], 'seen');
 });
 
 await check('continue with a new url, method and headers', async () => {
   await context.route('**/echo/rewrite', (route) => route.continue({ url: echo + '/echo/rewritten', method: 'PUT', headers: { 'x-test': 'new' } }));
   const f = await fetchJson(echo + '/echo/rewrite', { method: 'POST', body: 'b' });
-  eq([f.j.path, f.j.method, f.j.x], ['/echo/rewritten', 'PUT', 'new'], 'fetch');
+  eq([f.j.path, f.j.method, f.j.headers['x-test']], ['/echo/rewritten', 'PUT', 'new'], 'fetch');
   const x = JSON.parse((await xhr('POST', echo + '/echo/rewrite', 'b')).text);
-  eq([x.path, x.method, x.x], ['/echo/rewritten', 'PUT', 'new'], 'xhr');
+  eq([x.path, x.method, x.headers['x-test']], ['/echo/rewritten', 'PUT', 'new'], 'xhr');
 });
 
 await check('abort fails the request', async () => {

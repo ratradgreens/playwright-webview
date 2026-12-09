@@ -28,9 +28,13 @@ enum UserEvent {
     Exit(i32),
 }
 
-/// A plain HTTP echo server on 127.0.0.1 for what the `app://` scheme cannot show (WebKitGTK custom
-/// schemes drop request bodies). Answers every request, CORS preflight included, with JSON
-/// `{path, method, body, x}`. Returns its base URL.
+/// A plain HTTP server on 127.0.0.1 for what the `app://` scheme cannot show (WebKitGTK custom schemes
+/// drop request bodies and have no cookies). Returns its base URL. Paths:
+/// - `/page`: a small HTML page (a real http origin for cookies);
+/// - `/set-cookie?a=1&b=2`: answers with one `Set-Cookie: <pair>; Path=/` per pair;
+/// - `/redirect/<code>?to=<path>`: answers `<code>` with `Location: <path>`;
+/// - `/status/<code>`: answers `<code>`;
+/// - anything else: JSON `{path, method, body, headers}` (lowercase header names), CORS open.
 fn start_echo_server() -> String {
     use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("echo server");
@@ -46,7 +50,8 @@ fn start_echo_server() -> String {
                     }
                     let mut parts = line.split_whitespace();
                     let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
-                    let (mut len, mut x) = (0usize, String::new());
+                    let mut len = 0usize;
+                    let mut headers: Vec<(String, String)> = Vec::new();
                     loop {
                         let mut h = String::new();
                         if reader.read_line(&mut h).unwrap_or(0) == 0 {
@@ -57,28 +62,50 @@ fn start_echo_server() -> String {
                             break;
                         }
                         if let Some((k, v)) = h.split_once(':') {
-                            match k.trim().to_ascii_lowercase().as_str() {
-                                "content-length" => len = v.trim().parse().unwrap_or(0),
-                                "x-test" => x = v.trim().to_string(),
-                                _ => {}
+                            let k = k.trim().to_ascii_lowercase();
+                            if k == "content-length" {
+                                len = v.trim().parse().unwrap_or(0);
                             }
+                            headers.push((k, v.trim().to_string()));
                         }
                     }
                     let mut body = vec![0; len];
                     if reader.read_exact(&mut body).is_err() {
                         return;
                     }
-                    let echo = format!(
-                        r#"{{"path":{:?},"method":{:?},"body":{:?},"x":{:?}}}"#,
-                        path,
-                        method,
-                        String::from_utf8_lossy(&body),
-                        x
-                    );
+                    let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
+                    let mut status = "200 OK".to_string();
+                    let mut extra = String::new();
+                    let (ty, payload) = if route == "/page" {
+                        ("text/html", "<!doctype html><title>echo page</title><p>echo</p>".to_string())
+                    } else if route == "/set-cookie" {
+                        for pair in query.split('&').filter(|p| !p.is_empty()) {
+                            extra.push_str(&format!("Set-Cookie: {pair}; Path=/\r\n"));
+                        }
+                        ("text/plain", "set".to_string())
+                    } else if let Some(code) = route.strip_prefix("/redirect/") {
+                        status = format!("{code} Redirect");
+                        let to = query.strip_prefix("to=").unwrap_or("/");
+                        extra.push_str(&format!("Location: {to}\r\n"));
+                        ("text/plain", String::new())
+                    } else if let Some(code) = route.strip_prefix("/status/") {
+                        status = format!("{code} Status");
+                        ("text/plain", format!("status {code}"))
+                    } else {
+                        let hs = headers.iter().map(|(k, v)| format!("{k:?}:{v:?}")).collect::<Vec<_>>().join(",");
+                        let echo = format!(
+                            r#"{{"path":{:?},"method":{:?},"body":{:?},"headers":{{{}}}}}"#,
+                            path,
+                            method,
+                            String::from_utf8_lossy(&body),
+                            hs
+                        );
+                        ("application/json", echo)
+                    };
                     let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: *\r\nContent-Length: {}\r\n\r\n{}",
-                        echo.len(),
-                        echo
+                        "HTTP/1.1 {status}\r\nContent-Type: {ty}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: *\r\n{extra}Content-Length: {}\r\n\r\n{}",
+                        payload.len(),
+                        payload
                     );
                     if reader.get_mut().write_all(resp.as_bytes()).is_err() {
                         return;

@@ -10,6 +10,12 @@ import { Connection } from '../../playwright-core/src/client/connection';
 
 import type { Browser } from '../../playwright-core/src/client/browser';
 
+/**
+ * The `Buffer` the client uses (the `buffer` package). Pass one where Playwright's API takes a Buffer,
+ * for example `multipart: { file: { name, mimeType, buffer: Buffer.from(bytes) } }`.
+ */
+export { Buffer } from 'buffer';
+
 /** Carries protocol messages (JSON strings) between this client and the agent. */
 export interface Transport {
   send(message: string): void;

@@ -1,7 +1,7 @@
 //! WebKitGTK backend (Linux): webkit2gtk 4.1 API through the webkit2gtk crate, input through
 //! synthesized GDK events, screenshots through webkit_web_view_get_snapshot.
 
-use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, Reply, modifiers};
+use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, NetCookie, Reply, modifiers};
 use crate::Error;
 use crate::agent::{Core, INJECTED, PageState, Shared};
 use gdk_sys as gs;
@@ -17,7 +17,7 @@ use webkit2gtk::{
     LoadEvent, ScriptDialog, ScriptDialogType, SnapshotOptions, SnapshotRegion, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, WebView,
 };
-use webkit2gtk::{UserContentManagerExt, WebViewExt};
+use webkit2gtk::{CookieManagerExt, UserContentManagerExt, WebViewExt, WebsiteDataManagerExt};
 
 struct WebKit {
     bridge: Bridge,
@@ -328,6 +328,150 @@ impl Backend for WebKit {
     fn close(&self) {
         self.webview.try_close();
     }
+
+    fn cookies(&self, urls: Vec<String>, reply: Reply<Vec<NetCookie>>) {
+        let Some(cm) = cookie_manager(&self.webview) else { return reply(Err(NO_STORE.into())) };
+        if urls.is_empty() {
+            return all_cookies(&cm, reply);
+        }
+        // One lookup per url, in turn; the same cookie can match several.
+        fn next(cm: webkit2gtk::CookieManager, mut urls: Vec<String>, mut acc: Vec<NetCookie>, reply: Reply<Vec<NetCookie>>) {
+            let Some(url) = urls.pop() else { return reply(Ok(acc)) };
+            let cm2 = cm.clone();
+            cm.cookies(&url, None::<&gio::Cancellable>, move |r| match r {
+                Ok(list) => {
+                    for c in list {
+                        let c = from_soup(c);
+                        if !acc.iter().any(|a| a.name == c.name && a.domain == c.domain && a.path == c.path) {
+                            acc.push(c);
+                        }
+                    }
+                    next(cm2, urls, acc, reply)
+                }
+                Err(e) => reply(Err(e.message().to_string())),
+            });
+        }
+        let mut urls = urls;
+        urls.reverse();
+        next(cm, urls, Vec::new(), reply);
+    }
+
+    fn add_cookies(&self, cookies: Vec<NetCookie>, reply: Reply<()>) {
+        let Some(cm) = cookie_manager(&self.webview) else { return reply(Err(NO_STORE.into())) };
+        each_cookie(cm, cookies, false, reply);
+    }
+
+    fn delete_cookies(&self, cookies: Vec<NetCookie>, reply: Reply<()>) {
+        let Some(cm) = cookie_manager(&self.webview) else { return reply(Err(NO_STORE.into())) };
+        each_cookie(cm, cookies, true, reply);
+    }
+
+    fn clear_cookies(&self, reply: Reply<()>) {
+        use webkit2gtk::WebsiteDataManagerExtManual;
+        let Some(m) = self.webview.website_data_manager() else { return reply(Err(NO_STORE.into())) };
+        // The callback runs on this (main) thread; the guard only satisfies the Send bound.
+        let reply = glib::thread_guard::ThreadGuard::new(reply);
+        m.clear(webkit2gtk::WebsiteDataTypes::COOKIES, glib::TimeSpan(0), None::<&gio::Cancellable>, move |r| {
+            (reply.into_inner())(r.map_err(|e| e.message().to_string()))
+        });
+    }
+}
+
+const NO_STORE: &str = "this webview has no cookie store (no website data manager)";
+
+fn cookie_manager(wv: &WebView) -> Option<webkit2gtk::CookieManager> {
+    wv.website_data_manager().and_then(|m| m.cookie_manager())
+}
+
+fn from_soup(mut c: soup::Cookie) -> NetCookie {
+    NetCookie {
+        name: c.name().map(|s| s.to_string()).unwrap_or_default(),
+        value: c.value().map(|s| s.to_string()).unwrap_or_default(),
+        domain: c.domain().map(|s| s.to_string()).unwrap_or_default(),
+        path: c.path().map(|s| s.to_string()).unwrap_or_else(|| "/".into()),
+        expires: c.expires().map(|d| d.to_unix() as f64).unwrap_or(-1.0),
+        http_only: c.is_http_only(),
+        secure: c.is_secure(),
+        same_site: match c.same_site_policy() {
+            soup::SameSitePolicy::Strict => "Strict",
+            soup::SameSitePolicy::Lax => "Lax",
+            _ => "None",
+        },
+    }
+}
+
+fn to_soup(c: &NetCookie) -> soup::Cookie {
+    let mut s = soup::Cookie::new(&c.name, &c.value, &c.domain, &c.path, -1);
+    if c.expires > 0.0
+        && let Ok(d) = glib::DateTime::from_unix_utc(c.expires as i64)
+    {
+        s.set_expires(&d);
+    }
+    s.set_http_only(c.http_only);
+    s.set_secure(c.secure);
+    s.set_same_site_policy(match c.same_site {
+        "Strict" => soup::SameSitePolicy::Strict,
+        "Lax" => soup::SameSitePolicy::Lax,
+        _ => soup::SameSitePolicy::None,
+    });
+    s
+}
+
+/// Adds (or deletes) cookies one after another; the cookie manager's calls are asynchronous.
+fn each_cookie(cm: webkit2gtk::CookieManager, mut cookies: Vec<NetCookie>, delete: bool, reply: Reply<()>) {
+    let Some(c) = cookies.pop() else { return reply(Ok(())) };
+    let cm2 = cm.clone();
+    let done = move |r: Result<(), glib::Error>| match r {
+        Ok(()) => each_cookie(cm2, cookies, delete, reply),
+        Err(e) => reply(Err(e.message().to_string())),
+    };
+    let mut sc = to_soup(&c);
+    if delete {
+        cm.delete_cookie(&mut sc, None::<&gio::Cancellable>, done);
+    } else {
+        cm.add_cookie(&mut sc, None::<&gio::Cancellable>, done);
+    }
+}
+
+/// Every cookie in the store. `webkit_cookie_manager_get_all_cookies` is WebKitGTK 2.42+, newer than
+/// the version this crate links against, so it is looked up at run time.
+fn all_cookies(cm: &webkit2gtk::CookieManager, reply: Reply<Vec<NetCookie>>) {
+    use std::ffi::{c_char, c_void};
+    type Start = unsafe extern "C" fn(*mut c_void, *mut c_void, Option<unsafe extern "C" fn(*mut gobject_sys::GObject, *mut c_void, *mut c_void)>, *mut c_void);
+    type Finish = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *mut glib_sys::GError) -> *mut glib_sys::GList;
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    // SAFETY: dlsym with RTLD_DEFAULT (null) only looks symbols up; the types match the WebKitGTK API.
+    let (start, finish) = unsafe {
+        (dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies".as_ptr()),
+         dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies_finish".as_ptr()))
+    };
+    if start.is_null() || finish.is_null() {
+        return reply(Err("listing every cookie needs WebKitGTK 2.42 or newer; pass urls to cookies()".into()));
+    }
+    let (start, finish): (Start, Finish) = unsafe { (std::mem::transmute::<*mut c_void, Start>(start), std::mem::transmute::<*mut c_void, Finish>(finish)) };
+    struct Pending {
+        finish: Finish,
+        reply: Reply<Vec<NetCookie>>,
+    }
+    unsafe extern "C" fn done(source: *mut gobject_sys::GObject, res: *mut c_void, data: *mut c_void) {
+        // SAFETY: data is the Box leaked below, given back exactly once by GIO.
+        let p = unsafe { Box::from_raw(data as *mut Pending) };
+        let mut err: *mut glib_sys::GError = std::ptr::null_mut();
+        let list = unsafe { (p.finish)(source as *mut c_void, res, &mut err) };
+        if !err.is_null() {
+            let e: glib::Error = unsafe { glib::translate::from_glib_full(err) };
+            return (p.reply)(Err(e.message().to_string()));
+        }
+        // Transfer full: a GList of SoupCookie boxed values.
+        let cookies: Vec<soup::Cookie> = unsafe { glib::translate::FromGlibPtrContainer::from_glib_full(list) };
+        (p.reply)(Ok(cookies.into_iter().map(from_soup).collect()))
+    }
+    let data = Box::into_raw(Box::new(Pending { finish, reply })) as *mut c_void;
+    let cm_ptr: *mut webkit2gtk::ffi::WebKitCookieManager = cm.to_glib_none().0;
+    // SAFETY: a live cookie manager on its own (main) thread; the callback frees `data`.
+    unsafe { start(cm_ptr as *mut c_void, std::ptr::null_mut(), Some(done), data) };
 }
 
 use webkit2gtk::gio;

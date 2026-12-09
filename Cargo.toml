@@ -35,10 +35,13 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 jni = { version = "0.21", default-features = false }
 getrandom = "0.3"
 base64 = { version = "0.22", default-features = false, features = ["std"] }
+# HTTP client for APIRequestContext (context.request). 2.x matches what Tauri apps commonly carry.
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
 playwright-webview-protocol = { path = "crates/playwright-webview-protocol", version = "0.1.0" }
 playwright-webview-bridge = { path = "crates/playwright-webview-bridge", version = "0.1.0" }
 # Linux (WebKitGTK). Versions match wry 0.58 so apps do not build two copies.
 webkit2gtk = { version = "3", features = ["v2_40"] }
+soup3 = "0.9"
 gtk = "0.19"
 glib = "0.22"
 gdk-sys = "0.19"

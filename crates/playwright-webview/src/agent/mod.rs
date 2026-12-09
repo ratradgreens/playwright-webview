@@ -13,6 +13,7 @@ pub(crate) mod context;
 mod handlers;
 mod keys;
 pub(crate) mod model;
+pub(crate) mod network;
 mod page;
 pub mod ui;
 #[cfg(feature = "automation")]
@@ -74,6 +75,10 @@ pub struct Core {
     /// Token for the WebSocket server (empty when it is not running).
     pub token: Mutex<String>,
     pub listening: AtomicBool,
+    /// `APIRequestContext.fetch` responses until the client disposes of them, by fetch uid.
+    pub fetches: Mutex<network::FetchStore>,
+    /// The webview's `navigator.userAgent`, read once for `fetch`.
+    pub user_agent: Mutex<Option<String>>,
 }
 
 impl Core {
@@ -90,6 +95,8 @@ impl Core {
             new_page: Mutex::new(None),
             token: Mutex::new(String::new()),
             listening: AtomicBool::new(false),
+            fetches: Mutex::new(HashMap::new()),
+            user_agent: Mutex::new(None),
         })
     }
 
@@ -171,7 +178,6 @@ impl Core {
         self.pages_cv.notify_all();
     }
 }
-
 
 fn default_engine() -> &'static str {
     if cfg!(any(target_os = "windows", target_os = "android")) { "chromium" } else { "webkit" }

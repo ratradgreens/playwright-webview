@@ -19,5 +19,16 @@ export interface Connected {
   close(): Promise<void>;
 }
 
+/**
+ * The `Buffer` class the client uses (the `buffer` package, Node's Buffer API). Pass one where
+ * Playwright's API takes a Buffer, for example a multipart file's `buffer`.
+ */
+export const Buffer: {
+  from(data: string | ArrayBuffer | ArrayLike<number>, encoding?: string): Uint8Array & { toString(encoding?: string): string };
+  isBuffer(value: unknown): boolean;
+  alloc(size: number): Uint8Array;
+  byteLength(data: string, encoding?: string): number;
+};
+
 /** Connects Playwright's client to an agent over `transport` (Tauri IPC, postMessage, WebSocket...). */
 export function connectTransport(transport: Transport, options?: { timeout?: number }): Promise<Connected>;

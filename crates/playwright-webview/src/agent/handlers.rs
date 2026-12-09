@@ -1,7 +1,7 @@
 //! Routes protocol commands to their implementations.
 
 use super::conn::{ConnHandle, Incoming};
-use super::{Core, context, model, page};
+use super::{Core, context, model, network, page};
 use std::sync::Arc;
 
 /// An error returned to the client in Playwright's error shape.
@@ -114,7 +114,7 @@ pub fn handle(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming) -> Reply {
             "dispose" => Ok("{}".into()),
             _ => Err(ProtoError::unsupported(ty, m)),
         },
-        "APIRequestContext" => context::api_request(core, conn, msg, m),
+        "APIRequestContext" => network::api_request(core, conn, msg, m),
         "Dialog" => page::dialog(&page_for()?, msg, m),
         "Disposable" => match m {
             "dispose" => page::dispose_init_script(core, conn, msg),

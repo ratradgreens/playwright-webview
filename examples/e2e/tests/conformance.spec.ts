@@ -2,6 +2,8 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { launchApp } from './app';
@@ -173,4 +175,36 @@ test('page.route fulfills and aborts fetch and XHR, unroute restores', async () 
   await page.unrouteAll();
   const after = await page.evaluate(() => fetch('https://pwwv.invalid/pwwv-route/ok').then(() => 'loaded', (e) => e.name));
   expect(after).toBe('TypeError'); // .invalid never resolves: the request went to the network
+});
+
+test('cookies and context.request share the webview cookie store', async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/set') {
+      res.writeHead(200, { 'set-cookie': 'fromServer=1; Path=/', 'content-type': 'text/plain' });
+      return res.end('set');
+    }
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': req.url === '/page' ? 'text/html' : 'application/json' });
+      res.end(req.url === '/page' ? '<p>page</p>' : JSON.stringify({ method: req.method, body, cookie: req.headers.cookie ?? '' }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const context = page.context();
+  try {
+    await context.clearCookies();
+    await page.goto(base + '/page');
+    await context.addCookies([{ name: 'added', value: '2', url: base }]);
+    expect(await page.evaluate(() => document.cookie)).toBe('added=2');
+    const echo = await (await context.request.post(base + '/echo', { data: { a: 1 } })).json();
+    expect(echo).toEqual({ method: 'POST', body: '{"a":1}', cookie: 'added=2' });
+    await context.request.get(base + '/set');
+    expect((await context.cookies(base)).map((c) => c.name).sort()).toEqual(['added', 'fromServer']);
+    await context.clearCookies();
+    expect(await context.cookies(base)).toEqual([]);
+  } finally {
+    server.close();
+  }
 });

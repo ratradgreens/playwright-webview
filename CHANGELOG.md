@@ -12,6 +12,9 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
   and `exposeBinding` on pages and the context, `bringToFront`.
 - `route` and `unroute` on pages and the context for `fetch` and `XMLHttpRequest` on WebKitGTK:
   `fulfill`, `abort`, `continue` with changes, `fallback`.
+- `context.cookies`, `addCookies` and `clearCookies` on the webview's cookie store (WebKitGTK), and
+  `context.request` / `page.request` over HTTP from the app with the store's cookies, the webview's user
+  agent and `Set-Cookie` written back. `playwright-webview/client` exports `Buffer` for multipart files.
 - `examples/embedded`: a tao/wry app that drives its own webviews with scenarios in
   `examples/embedded/scenarios`.
 - `playwright-webview/client`: Playwright's own client, built for browsers and webviews, with

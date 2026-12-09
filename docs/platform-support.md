@@ -36,6 +36,8 @@ suite passes on it, in a test VM or on Apple hardware. Until then it is "Planned
 | `newContext` | Not supported | Not supported | Not supported | Not supported | Not supported |
 | `exposeFunction`, `exposeBinding` (page and context) | Works | Planned | Planned | Planned | Planned |
 | Network interception (`route`, `unroute`) of `fetch` and `XMLHttpRequest` | Works | Planned | Planned | Planned | Planned |
+| `context.cookies`, `addCookies`, `clearCookies` (the webview's own cookie store) | Works | Planned | Planned | Planned | Planned |
+| `context.request` / `page.request` (`get`, `post`, `fetch`...) with the webview's cookies | Works | Planned | Planned | Planned | Planned |
 | `route` of navigations, images, scripts and other subresources; HAR | Not supported | Planned | Not supported | Planned | Not supported |
 | Tracing, video | Not yet | Not yet | Not yet | Not yet | Not yet |
 
@@ -46,6 +48,8 @@ How some rows work on WebKitGTK:
 - Drag: when the source is draggable (`draggable="true"`, a link or an image), the agent sends the HTML5 drag events (`dragstart`, `dragenter`, `dragover`, `drop`, `dragend`) from the page script, because WebKitGTK hands such drags to GTK, which synthesized input cannot finish. Other elements are dragged with mouse events.
 - File inputs: files from the test machine are streamed to the app first, so `setInputFiles(path)` works when the client runs elsewhere.
 - `route`: the agent wraps `fetch` and `XMLHttpRequest` in every document of the page before page scripts run, and asks the client about each matching request. `fulfill`, `abort`, `continue` (with a new url, method, headers or body) and `fallback` work. Requests the page makes in other ways (navigations, `<img>`, `<script>`, CSS) are not seen, because WebKitGTK has no API to pause them.
+- Cookies: read and written through WebKit's cookie manager, so the page sees them at once. `cookies()` with no URL lists every cookie and needs WebKitGTK 2.42 or newer; with URLs it works on any version.
+- `context.request`: HTTP is sent from the app process (not the page, so CORS does not apply) with the store's cookies for each URL, the webview's user agent, and `Set-Cookie` answers written back to the store. Redirects, `params`, `data`, `form`, `multipart`, `maxRedirects`, `maxRetries`, `failOnStatusCode` and `timeout` work; `ignoreHTTPSErrors` is refused. In a browser or webview, pass multipart file contents as the `Buffer` that `playwright-webview/client` exports.
 - `context.newPage`: the app owns its windows, so it registers a handler with `Agent::on_new_page` that creates a webview and adds it with `Agent::add_page`. Without a handler `newPage` fails with an error that says so.
 
 ## Why some features are not supported

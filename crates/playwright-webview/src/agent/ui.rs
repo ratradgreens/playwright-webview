@@ -46,6 +46,21 @@ pub enum InputEvent {
     KeyUp { key: KeyDef, modifiers: u32 },
 }
 
+/// A cookie in the webview's store, in Playwright's `NetworkCookie` shape. `domain` starts with a dot
+/// for domain cookies and has none for host-only ones; `expires` is Unix seconds, or -1 for a session
+/// cookie; `same_site` is `"Strict"`, `"Lax"` or `"None"`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetCookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub expires: f64,
+    pub http_only: bool,
+    pub secure: bool,
+    pub same_site: &'static str,
+}
+
 /// Events the backend reports to the agent, on the UI thread.
 #[derive(Debug, Clone)]
 pub enum BackendEvent {
@@ -106,7 +121,29 @@ pub trait Backend {
     fn close(&self);
     /// Shows this webview above the app's other webviews, when the app arranges them.
     fn bring_to_front(&self) {}
+    /// Cookies of the webview's store that a request to any of `urls` would send; every cookie when
+    /// `urls` is empty. All pages of an app share one store.
+    fn cookies(&self, urls: Vec<String>, reply: Reply<Vec<NetCookie>>) {
+        let _ = urls;
+        reply(Err(NO_COOKIES.into()))
+    }
+    /// Adds or replaces cookies (matched by name, domain and path).
+    fn add_cookies(&self, cookies: Vec<NetCookie>, reply: Reply<()>) {
+        let _ = cookies;
+        reply(Err(NO_COOKIES.into()))
+    }
+    /// Removes these cookies (matched by name, domain and path).
+    fn delete_cookies(&self, cookies: Vec<NetCookie>, reply: Reply<()>) {
+        let _ = cookies;
+        reply(Err(NO_COOKIES.into()))
+    }
+    /// Removes every cookie.
+    fn clear_cookies(&self, reply: Reply<()>) {
+        reply(Err(NO_COOKIES.into()))
+    }
 }
+
+const NO_COOKIES: &str = "cookies are not available for this webview yet";
 
 thread_local! {
     /// Backends of the pages whose webviews live on this (UI) thread, by page id.

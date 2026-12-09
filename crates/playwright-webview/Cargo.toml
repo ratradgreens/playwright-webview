@@ -20,14 +20,14 @@ default = []
 embedded = [
   "dep:serde",
   "dep:serde_json",
-  "dep:tungstenite",
   "dep:base64",
+  "dep:ureq",
   "dep:playwright-webview-protocol",
   "dep:playwright-webview-bridge",
 ]
 # Also opens the loopback WebSocket server for external clients (`attach`, `Agent::listen`). Off by
 # default. Refused in release builds unless allow-release-builds is set.
-automation = ["embedded", "dep:getrandom"]
+automation = ["embedded", "dep:getrandom", "dep:tungstenite"]
 allow-release-builds = []
 # Exposes internal message encoding for benches/ (criterion). Not for applications.
 bench = ["automation"]
@@ -35,6 +35,7 @@ bench = ["automation"]
 wry = ["dep:wry", "webkitgtk", "webview2", "wkwebview"]
 webkitgtk = [
   "dep:webkit2gtk",
+  "dep:soup3",
   "dep:gtk",
   "dep:glib",
   "dep:gdk-sys",
@@ -57,7 +58,8 @@ wkwebview = [
   "dep:dispatch2",
   "playwright-webview-bridge?/wkwebview",
 ]
-android = ["dep:jni", "playwright-webview-bridge?/android"]
+# The Android backend talks to the WebView's DevTools socket over WebSocket (tungstenite).
+android = ["dep:jni", "dep:tungstenite", "playwright-webview-bridge?/android"]
 
 [dependencies]
 serde = { workspace = true, optional = true }
@@ -65,12 +67,14 @@ serde_json = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
 playwright-webview-protocol = { workspace = true, optional = true }
 playwright-webview-bridge = { workspace = true, optional = true }
 wry = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { workspace = true, optional = true }
+soup3 = { workspace = true, optional = true }
 gtk = { workspace = true, optional = true }
 glib = { workspace = true, optional = true }
 gdk-sys = { workspace = true, optional = true }
