@@ -24,6 +24,7 @@
   },
   "files": [
     "dist",
+    "client",
     "README.md",
     "LICENSE",
     "NOTICE"
@@ -65,12 +66,17 @@
         "default": "./dist/native.cjs"
       }
     },
+    "./client": {
+      "types": "./client/index.d.ts",
+      "default": "./client/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "build:client": "node ../../scripts/build-client.mjs"
   },
   "peerDependencies": {
     "playwright-core": "1.65.1",

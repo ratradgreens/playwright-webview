@@ -11,6 +11,9 @@ Adapted parts:
   checks, and expect matchers, rewritten in a reduced form from Playwright's injected script.
 - crates/playwright-webview/src/agent/main_world.js: the serialized value format from
   Playwright's utility script.
+- packages/node/client/index.mjs: a build of Playwright's own client (packages/playwright-core/src/client,
+  packages/isomorphic, packages/utils, packages/protocol and the browser stubs of packages/playwright-client)
+  at v1.65.1, unmodified, bundled by scripts/build-client.mjs.
 
 Each adapted file keeps the Microsoft copyright line and states that it was modified by
 playwright-webview contributors.

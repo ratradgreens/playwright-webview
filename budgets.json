@@ -5,7 +5,7 @@
   "injectedGzipBytes": 15360,
   "attachMs": 30,
   "commandOverheadP50Ms": 1,
-  "npmTarballBytes": 102400,
+  "npmTarballBytes": 204800,
   "soakRssGrowthMb": 5,
   "soakTotalRssGrowthMb": 128,
   "idleCpuPercent": 0.5
