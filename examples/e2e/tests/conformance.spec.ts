@@ -231,12 +231,13 @@ test('host IPC sees only the page\'s own messages', async () => {
   };
   page.on('console', onConsole);
   try {
-    await page.exposeFunction('pwwvHostIpcProbe', (x: number) => x + 1);
+    // Bindings and child frames are planned on WebView2 and WKWebView (docs/platform-support.md).
+    const full = process.platform === 'linux';
+    if (full) await page.exposeFunction('pwwvHostIpcProbe', (x: number) => x + 1);
     await page.goto(base + '/');
     for (let i = 0; i < 5; i++) await page.evaluate(() => console.log('page log'));
-    expect(await page.evaluate(() => (window as unknown as { pwwvHostIpcProbe(x: number): Promise<number> }).pwwvHostIpcProbe(1))).toBe(2);
-    if (process.platform === 'linux') {
-      // Child frames are planned on WebView2 and WKWebView (docs/platform-support.md).
+    if (full) {
+      expect(await page.evaluate(() => (window as unknown as { pwwvHostIpcProbe(x: number): Promise<number> }).pwwvHostIpcProbe(1))).toBe(2);
       await expect.poll(() => page.frames().length).toBe(2);
       await page.frames().find((f) => f !== page.mainFrame())!.click('button');
     }
