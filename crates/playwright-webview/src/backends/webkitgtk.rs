@@ -8,7 +8,6 @@ use crate::agent::{Core, INJECTED, PageState, Shared};
 use gdk_sys as gs;
 use glib::translate::ToGlibPtr;
 use gtk::prelude::*;
-use javascriptcore::ValueExt;
 use playwright_webview_bridge::Bridge;
 use playwright_webview_bridge::{BridgeError, BridgeOptions, World};
 use std::cell::{Cell, RefCell};
@@ -88,7 +87,8 @@ impl crate::Attachable for crate::RawWebKitWebView {
 pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
     let bridge = Bridge::install(webview, BridgeOptions { name: "pwwv", payload: INJECTED });
     let ucm = webview.user_content_manager().ok_or(Error::Unsupported("webview has no user content manager"))?;
-    ucm.register_script_message_handler("pwwvpage");
+    // The pwwvpage and pwwvframe handlers are registered in `connect` (with reply: see
+    // `playwright_webview_bridge::connect_messages`).
     ucm.add_script(&UserScript::new(
         &super::PAGE_HOOKS.replace("__POST__", "globalThis.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvpage"),
         UserContentInjectedFrames::TopFrame,
@@ -98,7 +98,6 @@ pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
     ));
     // Child frames: the frame agent in the bridge's world of every frame, and its main-world half.
     let (frame_agent, frame_main) = frames::scripts(&format!("{}\n{}", playwright_webview_bridge::shim_source("pwwv"), INJECTED));
-    ucm.register_script_message_handler_in_world("pwwvframe", "pwwv");
     ucm.add_script(&UserScript::for_world(
         &frame_agent,
         UserContentInjectedFrames::AllFrames,
@@ -199,13 +198,12 @@ fn connect(b: &Rc<WebKit>, ucm: &webkit2gtk::UserContentManager) {
     let s = b.shared.clone();
     wv.connect_destroy(move |_| s.on_backend_event(BackendEvent::Closed));
     let weak = Rc::downgrade(b);
-    ucm.connect_script_message_received(Some("pwwvframe"), move |_, msg| {
-        let (Some(b), Some(text)) = (weak.upgrade(), msg.js_value().map(|v| v.to_str().to_string())) else { return };
+    playwright_webview_bridge::connect_messages(ucm, "pwwvframe", Some("pwwv"), move |text| {
+        let Some(b) = weak.upgrade() else { return };
         b.frames.on_message(&text, &b.shared);
     });
     let s = b.shared.clone();
-    ucm.connect_script_message_received(Some("pwwvpage"), move |_, msg| {
-        let Some(text) = msg.js_value().map(|v| v.to_str().to_string()) else { return };
+    playwright_webview_bridge::connect_messages(ucm, "pwwvpage", None, move |text| {
         if text.contains(r#""e":"dcl""#) {
             s.on_backend_event(BackendEvent::DomContentLoaded);
         } else {

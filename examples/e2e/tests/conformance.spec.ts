@@ -47,6 +47,7 @@ test('locators: label, test id, placeholder, alt, title, XPath, chains and filte
 });
 
 test('hover and drag', async () => {
+  test.skip(!android && process.platform === 'darwin', 'planned on WKWebView (docs/platform-support.md)');
   await page.setContent(`
     <style>#h:hover{color:rgb(255,0,0)} div{width:80px;height:40px;margin:8px;border:1px solid}</style>
     <p id=h>hover me</p>
@@ -163,6 +164,7 @@ test('unsupported features fail with a clear error', async () => {
 });
 
 test('page.route fulfills and aborts fetch and XHR, unroute restores', async () => {
+  test.skip(!android && process.platform === 'darwin', 'planned on WKWebView (docs/platform-support.md)');
   await page.route('**/pwwv-route/ok*', (r) => r.fulfill({ status: 202, json: { routed: r.request().url() } }));
   await page.route('**/pwwv-route/blocked', (r) => r.abort());
   const got = await page.evaluate(async () => {
@@ -206,6 +208,45 @@ test('cookies and context.request share the webview cookie store', async () => {
     await context.clearCookies();
     expect(await context.cookies(base)).toEqual([]);
   } finally {
+    server.close();
+  }
+});
+
+// wry and Tauri listen to every script message handler of the webview, not only their own `ipc`. The
+// agent's messages (console, frames, bindings) must not reach the host's IPC: Tauri answers each one
+// it cannot parse with a console error, which the agent reports through the same channel, forever.
+test('host IPC sees only the page\'s own messages', async () => {
+  test.skip(android, 'the host IPC handler is the desktop example app\'s');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(req.url === '/frame'
+      ? `<button onclick="console.log('in frame')">f</button>`
+      : `<p>host ipc</p><iframe src="/frame"></iframe>`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const host: string[] = [];
+  const onConsole = (m: { text(): string }) => {
+    if (m.text().startsWith('host ipc:')) host.push(m.text());
+  };
+  page.on('console', onConsole);
+  try {
+    await page.exposeFunction('pwwvHostIpcProbe', (x: number) => x + 1);
+    await page.goto(base + '/');
+    for (let i = 0; i < 5; i++) await page.evaluate(() => console.log('page log'));
+    expect(await page.evaluate(() => (window as unknown as { pwwvHostIpcProbe(x: number): Promise<number> }).pwwvHostIpcProbe(1))).toBe(2);
+    if (process.platform === 'linux') {
+      // Child frames are planned on WebView2 and WKWebView (docs/platform-support.md).
+      await expect.poll(() => page.frames().length).toBe(2);
+      await page.frames().find((f) => f !== page.mainFrame())!.click('button');
+    }
+    await page.waitForTimeout(1000);
+    expect(host).toEqual([]);
+    // The host's own IPC still works.
+    await page.evaluate(() => (window as unknown as { ipc: { postMessage(s: string): void } }).ipc.postMessage('from the page'));
+    await expect.poll(() => host).toEqual(['host ipc: from the page']);
+  } finally {
+    page.off('console', onConsole);
     server.close();
   }
 });

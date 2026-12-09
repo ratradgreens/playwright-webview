@@ -14,7 +14,7 @@ pub use framing::{decode_events, encode_call};
 #[cfg(all(feature = "webkitgtk", target_os = "linux"))]
 mod webkitgtk;
 #[cfg(all(feature = "webkitgtk", target_os = "linux"))]
-pub use webkitgtk::Bridge;
+pub use webkitgtk::{Bridge, connect_messages};
 
 #[cfg(all(feature = "wkwebview", target_os = "macos"))]
 mod wkwebview;

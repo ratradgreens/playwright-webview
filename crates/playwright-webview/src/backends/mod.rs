@@ -23,10 +23,10 @@ pub mod android;
 #[cfg(all(target_os = "macos", feature = "wkwebview"))]
 pub mod wkwebview;
 
-// For the Attachable impls below.
-#[cfg(any(feature = "wry", all(feature = "webview2", target_os = "windows")))]
+// For the Attachable impls below (on macOS, wry's impl is in wkwebview.rs).
+#[cfg(any(all(feature = "wry", not(target_os = "macos")), all(feature = "webview2", target_os = "windows")))]
 use crate::agent::Core;
-#[cfg(any(feature = "wry", all(feature = "webview2", target_os = "windows")))]
+#[cfg(any(all(feature = "wry", not(target_os = "macos")), all(feature = "webview2", target_os = "windows")))]
 use std::sync::Arc;
 
 #[cfg(all(feature = "wry", target_os = "linux"))]

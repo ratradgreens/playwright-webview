@@ -5,6 +5,11 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 ## Unreleased
 
 ### Fixed
+- WebKitGTK in Tauri (and any wry app with an IPC handler): the agent's in-page messages reached the
+  host's IPC too, because wry listens to every script message handler of the webview. Tauri answers each
+  message it cannot parse with a console error, which the agent reported through the same channel: an
+  endless loop that kept the main thread busy as soon as a page logged anything. The agent's handlers
+  are now registered "with reply" (WebKit's other message signal), which hosts do not listen to.
 - WebKitGTK: `type`, `press` and `pressSequentially` could return before the last keys reached the page
   (WebKit queues key events), so a following `inputValue` missed characters and they landed in the next
   focused field. The agent now waits until the document has seen every keyup.

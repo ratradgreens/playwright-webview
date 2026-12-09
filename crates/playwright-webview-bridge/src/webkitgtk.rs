@@ -1,11 +1,12 @@
-//! WebKitGTK implementation: script message handler for events, async JS functions for calls.
+//! WebKitGTK implementation: script message handler (with reply, see `connect_messages`) for events,
+//! async JS functions for calls.
 
 use crate::{BridgeError, BridgeOptions, World, shim_source};
 use javascriptcore::ValueExt;
 use std::cell::RefCell;
 use std::rc::Rc;
+use webkit2gtk::WebViewExt;
 use webkit2gtk::{UserContentManager, WebView};
-use webkit2gtk::{UserContentManagerExt, WebViewExt};
 
 type EventHandler = Box<dyn Fn(&str)>;
 
@@ -145,10 +146,8 @@ fn convert(r: Result<javascriptcore::Value, glib::Error>) -> Result<String, Brid
 
 fn register(ucm: &UserContentManager, inner: &Rc<Inner>) {
     let weak = Rc::downgrade(inner);
-    ucm.register_script_message_handler_in_world(inner.opts.name, inner.opts.name);
-    ucm.connect_script_message_received(Some(inner.opts.name), move |_, msg| {
+    connect_messages(ucm, inner.opts.name, Some(inner.opts.name), move |s| {
         let Some(inner) = weak.upgrade() else { return };
-        let Some(s) = msg.js_value().map(|v| v.to_str().to_string()) else { return };
         if let Some(h) = inner.on_event.borrow().as_ref()
             && let Some(parts) = crate::decode_events(&s)
         {
@@ -157,4 +156,49 @@ fn register(ucm: &UserContentManager, inner: &Rc<Inner>) {
             }
         }
     });
+}
+
+/// Registers script message handler `name` (in `world`, or the page's own world when `None`) and calls
+/// `f` with each message's text.
+///
+/// The handler is registered "with reply" on purpose, so its messages arrive as WebKit's
+/// `script-message-with-reply-received` signal. A host can listen to `script-message-received` for
+/// every handler name, not only its own: wry (and so every Tauri app) does, and Tauri answers each
+/// message it cannot parse with a `console.error` in the page. Plain messages would reach it, and once
+/// console messages are reported back through a handler, that is an endless loop. Each message is
+/// answered with `null` at once; the page ignores the answer.
+pub fn connect_messages(ucm: &UserContentManager, name: &str, world: Option<&str>, f: impl Fn(String) + 'static) {
+    use glib::prelude::{ObjectExt, ToValue};
+    use glib::translate::ToGlibPtr;
+    // Connect before registering, as WebKit's documentation recommends.
+    ucm.connect_local(&format!("script-message-with-reply-received::{name}"), false, move |values| {
+        let value = values.get(1).and_then(|v| v.get::<javascriptcore::Value>().ok());
+        if let (Some(value), Some(reply)) = (&value, values.get(2)) {
+            // SAFETY: the signal's third argument is a WebKitScriptMessageReply (boxed), valid during
+            // the emission; returning a value once is what the signal expects.
+            unsafe {
+                let reply = glib::gobject_ffi::g_value_get_boxed(reply.to_glib_none().0) as *mut webkit2gtk::ffi::WebKitScriptMessageReply;
+                if let (false, Some(ctx)) = (reply.is_null(), value.context()) {
+                    let null = javascriptcore::Value::new_null(&ctx);
+                    webkit2gtk::ffi::webkit_script_message_reply_return_value(reply, null.to_glib_none().0);
+                }
+            }
+        }
+        if let Some(v) = value {
+            f(v.to_str().to_string());
+        }
+        Some(true.to_value())
+    });
+    // Through the C function: webkit2gtk 3.0 binds `world_name` as `&str`, 3.1 as `Option<&str>`; null is
+    // the page's own world.
+    let name = std::ffi::CString::new(name).expect("handler name without NUL");
+    let world = world.map(|w| std::ffi::CString::new(w).expect("world name without NUL"));
+    // SAFETY: a live manager on its own (main) thread; both strings outlive the call.
+    unsafe {
+        webkit2gtk::ffi::webkit_user_content_manager_register_script_message_handler_with_reply(
+            ucm.to_glib_none().0,
+            name.as_ptr(),
+            world.as_ref().map_or(std::ptr::null(), |w| w.as_ptr()),
+        );
+    }
 }
