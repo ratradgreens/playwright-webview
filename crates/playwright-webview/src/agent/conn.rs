@@ -136,127 +136,125 @@ pub use server::version_mismatch;
 
 #[cfg(feature = "automation")]
 mod server {
-use super::*;
-use playwright_webview_protocol::PLAYWRIGHT_MAJOR_MINOR;
-use super::super::ws;
-use std::io::{BufReader, BufWriter};
-use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
-use tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tungstenite::http::StatusCode;
+    use super::super::ws;
+    use super::*;
+    use playwright_webview_protocol::PLAYWRIGHT_MAJOR_MINOR;
+    use std::io::{BufReader, BufWriter};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc;
+    use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+    use tungstenite::http::StatusCode;
 
-enum Out {
-    Text(Vec<u8>),
-    Pong(Vec<u8>),
-    Close,
-}
-
-/// Accept loop. Runs on the agent's listener thread.
-pub fn serve(listener: TcpListener, core: Arc<Core>) {
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        let core = core.clone();
-        let _ = std::thread::Builder::new().name("playwright-webview-conn".into()).spawn(move || {
-            let _ = handle_connection(stream, core);
-        });
+    enum Out {
+        Text(Vec<u8>),
+        Pong(Vec<u8>),
+        Close,
     }
-}
 
-fn handle_connection(stream: TcpStream, core: Arc<Core>) -> std::io::Result<()> {
-    stream.set_nodelay(true)?;
-    let busy = core.conn.lock().unwrap().is_some();
-    let token = core.token.lock().unwrap().clone();
-    // The callback signature is fixed by tungstenite.
-    #[allow(clippy::result_large_err)]
-    let check = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        let path = req.uri().path().trim_start_matches('/');
-        if !ws::ct_eq(path.as_bytes(), token.as_bytes()) {
-            return Err(error_response(StatusCode::UNAUTHORIZED, "playwright-webview: wrong or missing token in the endpoint URL"));
+    /// Accept loop. Runs on the agent's listener thread.
+    pub fn serve(listener: TcpListener, core: Arc<Core>) {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let core = core.clone();
+            let _ = std::thread::Builder::new().name("playwright-webview-conn".into()).spawn(move || {
+                let _ = handle_connection(stream, core);
+            });
         }
-        let ua = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
-        if let Some(msg) = version_mismatch(ua) {
-            return Err(error_response(StatusCode::PRECONDITION_REQUIRED, &msg));
-        }
-        if busy {
-            return Err(error_response(
-                StatusCode::CONFLICT,
-                "playwright-webview: another Playwright client is already connected to this app",
-            ));
-        }
-        Ok(resp)
-    };
-    let hs = tungstenite::accept_hdr(stream.try_clone()?, check);
-    let ws_conn = match hs {
-        Ok(w) => w,
-        Err(_) => return Ok(()),
-    };
-    drop(ws_conn);
-
-    let (tx, rx) = mpsc::channel::<Out>();
-    let text_tx = std::sync::Mutex::new(tx.clone());
-    let handle = ConnHandle::new(Arc::new(move |m| {
-        let _ = text_tx.lock().unwrap().send(Out::Text(m));
-    }));
-    {
-        let mut slot = core.conn.lock().unwrap();
-        if slot.is_some() {
-            return Ok(());
-        }
-        *slot = Some(handle.clone());
     }
-    let wstream = stream.try_clone()?;
-    let writer = std::thread::Builder::new().name("playwright-webview-writer".into()).spawn(move || {
-        let mut w = BufWriter::new(wstream);
-        for m in rx {
-            let r = match m {
-                Out::Text(b) => ws::write_frame(&mut w, 0x1, &b),
-                Out::Pong(b) => ws::write_frame(&mut w, 0xA, &b),
-                Out::Close => {
-                    let _ = ws::write_frame(&mut w, 0x8, &[]);
+
+    fn handle_connection(stream: TcpStream, core: Arc<Core>) -> std::io::Result<()> {
+        stream.set_nodelay(true)?;
+        let busy = core.conn.lock().unwrap().is_some();
+        let token = core.token.lock().unwrap().clone();
+        // The callback signature is fixed by tungstenite.
+        #[allow(clippy::result_large_err)]
+        let check = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
+            let path = req.uri().path().trim_start_matches('/');
+            if !ws::ct_eq(path.as_bytes(), token.as_bytes()) {
+                return Err(error_response(StatusCode::UNAUTHORIZED, "playwright-webview: wrong or missing token in the endpoint URL"));
+            }
+            let ua = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
+            if let Some(msg) = version_mismatch(ua) {
+                return Err(error_response(StatusCode::PRECONDITION_REQUIRED, &msg));
+            }
+            if busy {
+                return Err(error_response(
+                    StatusCode::CONFLICT,
+                    "playwright-webview: another Playwright client is already connected to this app",
+                ));
+            }
+            Ok(resp)
+        };
+        let hs = tungstenite::accept_hdr(stream.try_clone()?, check);
+        let ws_conn = match hs {
+            Ok(w) => w,
+            Err(_) => return Ok(()),
+        };
+        drop(ws_conn);
+
+        let (tx, rx) = mpsc::channel::<Out>();
+        let text_tx = std::sync::Mutex::new(tx.clone());
+        let handle = ConnHandle::new(Arc::new(move |m| {
+            let _ = text_tx.lock().unwrap().send(Out::Text(m));
+        }));
+        {
+            let mut slot = core.conn.lock().unwrap();
+            if slot.is_some() {
+                return Ok(());
+            }
+            *slot = Some(handle.clone());
+        }
+        let wstream = stream.try_clone()?;
+        let writer = std::thread::Builder::new().name("playwright-webview-writer".into()).spawn(move || {
+            let mut w = BufWriter::new(wstream);
+            for m in rx {
+                let r = match m {
+                    Out::Text(b) => ws::write_frame(&mut w, 0x1, &b),
+                    Out::Pong(b) => ws::write_frame(&mut w, 0xA, &b),
+                    Out::Close => {
+                        let _ = ws::write_frame(&mut w, 0x8, &[]);
+                        break;
+                    }
+                };
+                if r.is_err() {
                     break;
                 }
-            };
-            if r.is_err() {
-                break;
             }
-        }
-    })?;
+        })?;
 
-    let mut reader = BufReader::with_capacity(64 * 1024, stream.try_clone()?);
-    let mut frames = ws::Reader::default();
-    loop {
-        match frames.read(&mut reader) {
-            Ok(ws::Message::Text(b)) | Ok(ws::Message::Binary(b)) => {
-                dispatch(&core, &handle, b)
+        let mut reader = BufReader::with_capacity(64 * 1024, stream.try_clone()?);
+        let mut frames = ws::Reader::default();
+        loop {
+            match frames.read(&mut reader) {
+                Ok(ws::Message::Text(b)) | Ok(ws::Message::Binary(b)) => dispatch(&core, &handle, b),
+                Ok(ws::Message::Ping(p)) => {
+                    let _ = tx.send(Out::Pong(p));
+                }
+                Ok(ws::Message::Close) | Err(_) => break,
             }
-            Ok(ws::Message::Ping(p)) => {
-                let _ = tx.send(Out::Pong(p));
-            }
-            Ok(ws::Message::Close) | Err(_) => break,
         }
+        disconnect(&core, &handle);
+        let _ = tx.send(Out::Close);
+        drop(handle);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let _ = writer.join();
+        Ok(())
     }
-    disconnect(&core, &handle);
-    let _ = tx.send(Out::Close);
-    drop(handle);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    let _ = writer.join();
-    Ok(())
-}
 
-fn error_response(code: StatusCode, msg: &str) -> ErrorResponse {
-    let mut r = ErrorResponse::new(Some(msg.to_string()));
-    *r.status_mut() = code;
-    r
-}
+    fn error_response(code: StatusCode, msg: &str) -> ErrorResponse {
+        let mut r = ErrorResponse::new(Some(msg.to_string()));
+        *r.status_mut() = code;
+        r
+    }
 
-/// Returns an error message when the client's Playwright major.minor differs from ours.
-pub fn version_mismatch(user_agent: &str) -> Option<String> {
-    let rest = user_agent.strip_prefix("Playwright/")?;
-    let ver: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-    let mut parts = ver.split('.');
-    let (Some(major), Some(minor)) = (parts.next(), parts.next()) else { return None };
-    let received = format!("{major}.{minor}");
-    (received != PLAYWRIGHT_MAJOR_MINOR).then(|| {
+    /// Returns an error message when the client's Playwright major.minor differs from ours.
+    pub fn version_mismatch(user_agent: &str) -> Option<String> {
+        let rest = user_agent.strip_prefix("Playwright/")?;
+        let ver: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        let mut parts = ver.split('.');
+        let (Some(major), Some(minor)) = (parts.next(), parts.next()) else { return None };
+        let received = format!("{major}.{minor}");
+        (received != PLAYWRIGHT_MAJOR_MINOR).then(|| {
         format!(
             "Playwright version mismatch:\n  - server version: v{PLAYWRIGHT_MAJOR_MINOR} (playwright-webview)\n  - client version: v{received}\n\n\
              playwright-webview {} supports Playwright {PLAYWRIGHT_MAJOR_MINOR}.x clients only.\n\
@@ -264,8 +262,7 @@ pub fn version_mismatch(user_agent: &str) -> Option<String> {
             env!("CARGO_PKG_VERSION")
         )
     })
-}
-
+    }
 }
 
 /// Handles one message from the client. Commands that touch a webview run on their own thread.

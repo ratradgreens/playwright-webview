@@ -1,8 +1,8 @@
 //! WebKitGTK backend (Linux): webkit2gtk 4.1 API through the webkit2gtk crate, input through
 //! synthesized GDK events, screenshots through webkit_web_view_get_snapshot.
 
-use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, NetCookie, Reply, modifiers};
 use crate::Error;
+use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, NetCookie, Reply, modifiers};
 use crate::agent::{Core, INJECTED, PageState, Shared};
 use gdk_sys as gs;
 use glib::translate::ToGlibPtr;
@@ -14,11 +14,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use webkit2gtk::{CookieManagerExt, UserContentManagerExt, WebViewExt, WebsiteDataManagerExt};
 use webkit2gtk::{
     LoadEvent, ScriptDialog, ScriptDialogType, SnapshotOptions, SnapshotRegion, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, WebView,
 };
-use webkit2gtk::{CookieManagerExt, UserContentManagerExt, WebViewExt, WebsiteDataManagerExt};
 
 struct WebKit {
     bridge: Bridge,
@@ -129,7 +129,13 @@ impl WebKit {
                     let prefix = format!("{key}.");
                     self.fail_frames(|k| k == key || k.starts_with(&prefix));
                 }
-                self.shared.on_backend_event(BackendEvent::Frame { key, parent: s("parent"), url: s("url"), name: s("name"), state: s("state") });
+                self.shared.on_backend_event(BackendEvent::Frame {
+                    key,
+                    parent: s("parent"),
+                    url: s("url"),
+                    name: s("name"),
+                    state: s("state"),
+                });
             }
             Some("detached") => {
                 let key = s("key");
@@ -456,7 +462,11 @@ impl Backend for WebKit {
     }
 
     fn frame_call(&self, frame: &str, method: &str, args_json: &str, reply: Reply<String>) {
-        self.frame_op(frame, serde_json::json!({ "op": "call", "m": method, "a": if args_json.is_empty() { "null" } else { args_json } }), reply);
+        self.frame_op(
+            frame,
+            serde_json::json!({ "op": "call", "m": method, "a": if args_json.is_empty() { "null" } else { args_json } }),
+            reply,
+        );
     }
 
     fn frame_eval(&self, frame: &str, body: String, args_json: String, reply: Reply<String>) {
@@ -578,20 +588,28 @@ fn each_cookie(cm: webkit2gtk::CookieManager, mut cookies: Vec<NetCookie>, delet
 /// the version this crate links against, so it is looked up at run time.
 fn all_cookies(cm: &webkit2gtk::CookieManager, reply: Reply<Vec<NetCookie>>) {
     use std::ffi::{c_char, c_void};
-    type Start = unsafe extern "C" fn(*mut c_void, *mut c_void, Option<unsafe extern "C" fn(*mut gobject_sys::GObject, *mut c_void, *mut c_void)>, *mut c_void);
+    type Start = unsafe extern "C" fn(
+        *mut c_void,
+        *mut c_void,
+        Option<unsafe extern "C" fn(*mut gobject_sys::GObject, *mut c_void, *mut c_void)>,
+        *mut c_void,
+    );
     type Finish = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *mut glib_sys::GError) -> *mut glib_sys::GList;
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     }
     // SAFETY: dlsym with RTLD_DEFAULT (null) only looks symbols up; the types match the WebKitGTK API.
     let (start, finish) = unsafe {
-        (dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies".as_ptr()),
-         dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies_finish".as_ptr()))
+        (
+            dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies".as_ptr()),
+            dlsym(std::ptr::null_mut(), c"webkit_cookie_manager_get_all_cookies_finish".as_ptr()),
+        )
     };
     if start.is_null() || finish.is_null() {
         return reply(Err("listing every cookie needs WebKitGTK 2.42 or newer; pass urls to cookies()".into()));
     }
-    let (start, finish): (Start, Finish) = unsafe { (std::mem::transmute::<*mut c_void, Start>(start), std::mem::transmute::<*mut c_void, Finish>(finish)) };
+    let (start, finish): (Start, Finish) =
+        unsafe { (std::mem::transmute::<*mut c_void, Start>(start), std::mem::transmute::<*mut c_void, Finish>(finish)) };
     struct Pending {
         finish: Finish,
         reply: Reply<Vec<NetCookie>>,

@@ -13,8 +13,8 @@ use base64::Engine;
 use playwright_webview_protocol as p;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// Per-command context.
@@ -121,7 +121,11 @@ impl<'a> Ctx<'a> {
             let (key, parent_n, parent_key) = {
                 let st = self.shared.state.lock().unwrap();
                 let f = st.frame(n).ok_or_else(|| ProtoError::new("Frame was detached"))?;
-                let pk = if f.parent == 0 { "m".to_string() } else { st.frame(f.parent).map(|p| p.key.clone()).ok_or_else(|| ProtoError::new("Frame was detached"))? };
+                let pk = if f.parent == 0 {
+                    "m".to_string()
+                } else {
+                    st.frame(f.parent).map(|p| p.key.clone()).ok_or_else(|| ProtoError::new("Frame was detached"))?
+                };
                 (f.key.clone(), f.parent, pk)
             };
             let r = main_result(self, self.shared.ui.call(self.deadline, move |b, reply| b.frame_origin(&parent_key, &key, reply)))?;
@@ -523,7 +527,9 @@ fn child_goto(c: &Ctx, url: &str, wait_until: Option<&str>) -> Reply {
     c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.nav_seq > before)).map_err(|e| e.with_log(log.clone()))?;
     match wait_until.unwrap_or("load") {
         "commit" => {}
-        "domcontentloaded" => c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.dcl)).map_err(|e| e.with_log(log.clone()))?,
+        "domcontentloaded" => {
+            c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.dcl)).map_err(|e| e.with_log(log.clone()))?
+        }
         _ => c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.load)).map_err(|e| e.with_log(log.clone()))?,
     }
     if c.shared.state.lock().unwrap().frame(n).is_none() {
@@ -1371,8 +1377,20 @@ pub fn dialog(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
 
 /// Evaluates a function in a page's main world for the agent itself (binding results, routes), with a
 /// serialized argument. Returns the serialized result.
-pub fn eval_internal(shared: &Arc<Shared>, conn: &ConnHandle, function: &str, arg_value: Value, timeout_ms: f64) -> Result<Value, ProtoError> {
-    let msg = Incoming { id: None, guid: String::new(), method: String::new(), params: None, metadata: Some(Metadata { timeout: Some(timeout_ms) }) };
+pub fn eval_internal(
+    shared: &Arc<Shared>,
+    conn: &ConnHandle,
+    function: &str,
+    arg_value: Value,
+    timeout_ms: f64,
+) -> Result<Value, ProtoError> {
+    let msg = Incoming {
+        id: None,
+        guid: String::new(),
+        method: String::new(),
+        params: None,
+        metadata: Some(Metadata { timeout: Some(timeout_ms) }),
+    };
     let c = Ctx::new(shared, conn, &msg);
     evaluate(&c, function, Some(true), &json!({ "value": arg_value, "handles": [] }), None, true)
 }

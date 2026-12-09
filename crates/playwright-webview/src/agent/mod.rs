@@ -267,11 +267,7 @@ impl Shared {
                     }
                     st.dcl = false;
                     st.load = false;
-                    out.push(model::event(
-                        frame,
-                        "navigated",
-                        &format!(r#"{{"url":{},"name":"","newDocument":{{}}}}"#, model::js(&url)),
-                    ));
+                    out.push(model::event(frame, "navigated", &format!(r#"{{"url":{},"name":"","newDocument":{{}}}}"#, model::js(&url))));
                 }
                 BackendEvent::DomContentLoaded => {
                     if !st.dcl {
@@ -356,7 +352,8 @@ impl Shared {
                                 Some(parent_n) => {
                                     st.frame_seq += 1;
                                     let n = st.frame_seq;
-                                    let f = ChildFrame { n, key: key.clone(), parent: parent_n, url, name, nav_seq: 1, ..Default::default() };
+                                    let f =
+                                        ChildFrame { n, key: key.clone(), parent: parent_n, url, name, nav_seq: 1, ..Default::default() };
                                     out.extend(model::child_frame_objects(self, &f));
                                     st.frames.push(f);
                                     Some(st.frames.len() - 1)

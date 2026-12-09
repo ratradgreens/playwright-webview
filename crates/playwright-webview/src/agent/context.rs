@@ -113,7 +113,11 @@ fn new_page(core: &Arc<Core>, msg: &Incoming) -> Reply {
     // after a short wait.
     let settle = (Instant::now() + Duration::from_secs(5)).min(deadline);
     let st = page.state.lock().unwrap();
-    let st = page.cv.wait_timeout_while(st, settle.saturating_duration_since(Instant::now()), |s| !(s.closed || (s.nav_seq > 0 && s.load))).unwrap().0;
+    let st = page
+        .cv
+        .wait_timeout_while(st, settle.saturating_duration_since(Instant::now()), |s| !(s.closed || (s.nav_seq > 0 && s.load)))
+        .unwrap()
+        .0;
     let closed = st.closed;
     drop(st);
     if closed {
@@ -196,7 +200,11 @@ pub fn binding_call(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, m: &str
     };
     let f = format!(
         "(v)=>{{const s=globalThis[Symbol.for('pwwv.bind')];const c=s&&s.cbs.get({call_id});if(!c)return;s.cbs.delete({call_id});{}}}",
-        if ok { "c.res(v)" } else { "const e=new Error(v&&v.message||String(v));if(v&&v.name)e.name=v.name;if(v&&v.stack)e.stack=v.stack;c.rej(e)" }
+        if ok {
+            "c.res(v)"
+        } else {
+            "const e=new Error(v&&v.message||String(v));if(v&&v.name)e.name=v.name;if(v&&v.stack)e.stack=v.stack;c.rej(e)"
+        }
     );
     // The page may have navigated away; then there is nobody left to answer.
     let _ = page::eval_internal(&p, conn, &f, value, 10_000.0);

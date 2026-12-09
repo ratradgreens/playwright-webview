@@ -75,7 +75,8 @@ fn cookie_json(c: &NetCookie) -> Value {
 /// `BrowserContext.cookies` / `APIRequestContext.cookies`.
 pub fn cookies(core: &Arc<Core>, msg: &Incoming) -> Reply {
     let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
-    let urls: Vec<String> = v["urls"].as_array().map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let urls: Vec<String> =
+        v["urls"].as_array().map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_string)).collect()).unwrap_or_default();
     let list = get_cookies(core, urls)?;
     Ok(json!({ "cookies": list.iter().map(cookie_json).collect::<Vec<_>>() }).to_string())
 }
@@ -187,7 +188,9 @@ fn user_agent(core: &Arc<Core>) -> Option<String> {
         return Some(ua);
     }
     let p = core.first_page()?;
-    let ua = p.ui.call(Some(Instant::now() + Duration::from_secs(5)), |b, reply| b.eval_main("return navigator.userAgent;".into(), reply)).ok()?;
+    let ua =
+        p.ui.call(Some(Instant::now() + Duration::from_secs(5)), |b, reply| b.eval_main("return navigator.userAgent;".into(), reply))
+            .ok()?;
     let ua = serde_json::from_str::<String>(&ua).unwrap_or(ua);
     *core.user_agent.lock().unwrap() = Some(ua.clone());
     Some(ua)
@@ -208,7 +211,11 @@ fn fetch(core: &Arc<Core>, msg: &Incoming) -> Reply {
     }
     let query = match (v["encodedParams"].as_str(), v["params"].as_array()) {
         (Some(e), _) => e.to_string(),
-        (None, Some(ps)) => ps.iter().map(|p| format!("{}={}", form_encode(p["name"].as_str().unwrap_or("")), form_encode(p["value"].as_str().unwrap_or("")))).collect::<Vec<_>>().join("&"),
+        (None, Some(ps)) => ps
+            .iter()
+            .map(|p| format!("{}={}", form_encode(p["name"].as_str().unwrap_or("")), form_encode(p["value"].as_str().unwrap_or(""))))
+            .collect::<Vec<_>>()
+            .join("&"),
         _ => String::new(),
     };
     if !query.is_empty() {
@@ -221,7 +228,11 @@ fn fetch(core: &Arc<Core>, msg: &Incoming) -> Reply {
     let mut method = v["method"].as_str().unwrap_or("GET").to_ascii_uppercase();
     let mut headers: Vec<(String, String)> = v["headers"]
         .as_array()
-        .map(|a| a.iter().map(|h| (h["name"].as_str().unwrap_or("").to_ascii_lowercase(), h["value"].as_str().unwrap_or("").to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .map(|h| (h["name"].as_str().unwrap_or("").to_ascii_lowercase(), h["value"].as_str().unwrap_or("").to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     let has = |hs: &Vec<(String, String)>, n: &str| hs.iter().any(|(k, _)| k == n);
     let mut body: Option<Vec<u8>> = None;
@@ -233,7 +244,11 @@ fn fetch(core: &Arc<Core>, msg: &Incoming) -> Reply {
             headers.push(("content-type".into(), "application/json".into()));
         }
     } else if let Some(form) = v["formData"].as_array() {
-        let s = form.iter().map(|p| format!("{}={}", form_encode(p["name"].as_str().unwrap_or("")), form_encode(p["value"].as_str().unwrap_or("")))).collect::<Vec<_>>().join("&");
+        let s = form
+            .iter()
+            .map(|p| format!("{}={}", form_encode(p["name"].as_str().unwrap_or("")), form_encode(p["value"].as_str().unwrap_or(""))))
+            .collect::<Vec<_>>()
+            .join("&");
         body = Some(s.into_bytes());
         if !has(&headers, "content-type") {
             headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
@@ -338,14 +353,13 @@ fn fetch(core: &Arc<Core>, msg: &Incoming) -> Reply {
         }
         let final_url = url.clone();
         let status_text = res.status_text().to_string();
-        let resp_headers: Vec<Value> = res
-            .headers_names()
-            .iter()
-            .flat_map(|n| res.all(n).into_iter().map(move |v| json!({ "name": n, "value": v })))
-            .collect();
+        let resp_headers: Vec<Value> =
+            res.headers_names().iter().flat_map(|n| res.all(n).into_iter().map(move |v| json!({ "name": n, "value": v }))).collect();
         let mut data = Vec::new();
         let mut reader = res.into_reader().take(512 * 1024 * 1024);
-        reader.read_to_end(&mut data).map_err(|e| ProtoError::new(format!("apiRequestContext.fetch: reading the body: {e}")).with_log(log.clone()))?;
+        reader
+            .read_to_end(&mut data)
+            .map_err(|e| ProtoError::new(format!("apiRequestContext.fetch: reading the body: {e}")).with_log(log.clone()))?;
         if v["failOnStatusCode"].as_bool() == Some(true) && !(200..300).contains(&status) {
             return Err(ProtoError::new(format!("apiRequestContext.fetch: {status} {status_text}")).with_log(log));
         }
@@ -366,7 +380,14 @@ fn multipart(parts: &[Value], boundary: &str) -> Result<Vec<u8>, ProtoError> {
         if let Some(f) = p.get("file").filter(|f| f.is_object()) {
             let fname = f["name"].as_str().unwrap_or("file");
             let mime = f["mimeType"].as_str().unwrap_or("application/octet-stream");
-            out.extend_from_slice(format!("Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {mime}\r\n\r\n", quote(name), quote(fname)).as_bytes());
+            out.extend_from_slice(
+                format!(
+                    "Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {mime}\r\n\r\n",
+                    quote(name),
+                    quote(fname)
+                )
+                .as_bytes(),
+            );
             out.extend(B64.decode(f["buffer"].as_str().unwrap_or("")).map_err(|e| ProtoError::new(format!("fetch: multipart file: {e}")))?);
         } else {
             out.extend_from_slice(format!("Content-Disposition: form-data; name=\"{}\"\r\n\r\n", quote(name)).as_bytes());
@@ -530,7 +551,13 @@ pub fn parse_http_date(s: &str) -> Option<f64> {
             if day.is_none() && tok.len() <= 2 {
                 day = Some(n);
             } else if year.is_none() && (tok.len() == 2 || tok.len() == 4) {
-                year = Some(if n < 70 { n + 2000 } else if n < 100 { n + 1900 } else { n });
+                year = Some(if n < 70 {
+                    n + 2000
+                } else if n < 100 {
+                    n + 1900
+                } else {
+                    n
+                });
             }
             continue;
         }
@@ -569,7 +596,10 @@ mod tests {
     #[test]
     fn urls() {
         let u = Url::parse("https://User@Example.com:8443/a/b/c?x=1#f").unwrap();
-        assert_eq!((u.scheme.as_str(), u.host.as_str(), u.origin.as_str(), u.path.as_str()), ("https", "example.com", "https://example.com:8443", "/a/b/c"));
+        assert_eq!(
+            (u.scheme.as_str(), u.host.as_str(), u.origin.as_str(), u.path.as_str()),
+            ("https", "example.com", "https://example.com:8443", "/a/b/c")
+        );
         assert_eq!(u.join("/z"), "https://example.com:8443/z");
         assert_eq!(u.join("d"), "https://example.com:8443/a/b/d");
         assert_eq!(u.join("//other.org/p"), "https://other.org/p");
@@ -582,7 +612,19 @@ mod tests {
     fn set_cookie() {
         let u = Url::parse("https://www.example.com/app/page").unwrap();
         let c = parse_set_cookie("sid=abc; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=60", &u, 1000.0).unwrap();
-        assert_eq!(c, NetCookie { name: "sid".into(), value: "abc".into(), domain: "www.example.com".into(), path: "/".into(), expires: 1060.0, http_only: true, secure: true, same_site: "Strict" });
+        assert_eq!(
+            c,
+            NetCookie {
+                name: "sid".into(),
+                value: "abc".into(),
+                domain: "www.example.com".into(),
+                path: "/".into(),
+                expires: 1060.0,
+                http_only: true,
+                secure: true,
+                same_site: "Strict"
+            }
+        );
         let c = parse_set_cookie("a=1; Domain=.example.com", &u, 0.0).unwrap();
         assert_eq!((c.domain.as_str(), c.path.as_str(), c.expires), (".example.com", "/app", -1.0));
         assert!(parse_set_cookie("a=1; Domain=other.com", &u, 0.0).is_none());
@@ -596,7 +638,9 @@ mod tests {
     fn set_network_cookie() {
         let c = normalize_set_cookie(&json!({ "name": "a", "value": "b", "url": "https://x.org/p/q" })).unwrap();
         assert_eq!((c.domain.as_str(), c.path.as_str(), c.secure, c.same_site, c.expires), ("x.org", "/p/", true, "Lax", -1.0));
-        let c = normalize_set_cookie(&json!({ "name": "a", "value": "b", "domain": ".x.org", "path": "/", "expires": 5, "sameSite": "None" })).unwrap();
+        let c =
+            normalize_set_cookie(&json!({ "name": "a", "value": "b", "domain": ".x.org", "path": "/", "expires": 5, "sameSite": "None" }))
+                .unwrap();
         assert_eq!((c.domain.as_str(), c.expires, c.same_site), (".x.org", 5.0, "None"));
         assert!(normalize_set_cookie(&json!({ "name": "a", "value": "b" })).is_err());
     }

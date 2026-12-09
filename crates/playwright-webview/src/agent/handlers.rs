@@ -68,16 +68,7 @@ pub type Reply = Result<String, ProtoError>;
 pub fn is_inline(msg: &Incoming) -> bool {
     matches!(
         model::type_of(&msg.guid),
-        Some(
-            "Tracing"
-                | "Debugger"
-                | "BrowserType"
-                | "Android"
-                | "Electron"
-                | "Browser"
-                | "Playwright"
-                | "WritableStream"
-        )
+        Some("Tracing" | "Debugger" | "BrowserType" | "Android" | "Electron" | "Browser" | "Playwright" | "WritableStream")
     )
 }
 

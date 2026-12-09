@@ -2,9 +2,9 @@
 //! (`CallDevToolsProtocolMethod`), navigation, dialogs and crashes through WebView2's own events.
 //! Work for the UI thread is posted to a message-only window created on that thread.
 
+use crate::Error;
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, Reply};
 use crate::agent::{Core, INJECTED, PageState, Shared};
-use crate::Error;
 use playwright_webview_bridge::{Bridge, BridgeError, BridgeOptions, World};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};

@@ -3,9 +3,9 @@
 //! everything else to them. Input is synthesized `NSEvent`s sent straight to the webview, screenshots
 //! use `takeSnapshotWithConfiguration`.
 
+use crate::Error;
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, Reply, modifiers};
 use crate::agent::{Core, INJECTED, PageState, Shared};
-use crate::Error;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, ProtocolObject, Sel};

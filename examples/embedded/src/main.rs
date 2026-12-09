@@ -18,7 +18,8 @@ use wry::{WebView, WebViewBuilder};
 
 const CLIENT: &str = include_str!("../../../packages/node/client/index.mjs");
 const CONTROLLER: &str = r#"<!doctype html><meta charset="utf-8"><title>controller</title><body>controller<script type="module" src="app://localhost/scenario.mjs"></script>"#;
-const BLANK: &str = r#"<!doctype html><meta charset="utf-8"><title>blank</title><body><button onclick="this.textContent='clicked'">go</button>"#;
+const BLANK: &str =
+    r#"<!doctype html><meta charset="utf-8"><title>blank</title><body><button onclick="this.textContent='clicked'">go</button>"#;
 
 enum UserEvent {
     /// A protocol message for the controller (the client).
@@ -129,18 +130,16 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
-                    Ok(v) => {
-                        out.push(v);
-                        i += 3;
-                    }
-                    Err(_) => {
-                        out.push(b'%');
-                        i += 1;
-                    }
+            b'%' if i + 2 < b.len() => match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                Ok(v) => {
+                    out.push(v);
+                    i += 3;
                 }
-            }
+                Err(_) => {
+                    out.push(b'%');
+                    i += 1;
+                }
+            },
             b'+' => {
                 out.push(b' ');
                 i += 1;
@@ -154,7 +153,10 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn serve(scenario: String, echo: String) -> impl Fn(wry::WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
+fn serve(
+    scenario: String,
+    echo: String,
+) -> impl Fn(wry::WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_, req| {
         let (body, ty): (Cow<'static, [u8]>, &str) = match req.uri().path() {
             "/controller.html" => (CONTROLLER.as_bytes().into(), "text/html"),
@@ -210,7 +212,11 @@ fn main() {
         b.build(&window).expect("webview")
     };
 
-    let mut pages: Vec<WebView> = vec![build(WebViewBuilder::new().with_custom_protocol("app".into(), serve(scenario.clone(), echo.clone())).with_url("app://localhost/blank.html"))];
+    let mut pages: Vec<WebView> = vec![build(
+        WebViewBuilder::new()
+            .with_custom_protocol("app".into(), serve(scenario.clone(), echo.clone()))
+            .with_url("app://localhost/blank.html"),
+    )];
     agent.add_page(&pages[0]).expect("add page");
 
     let p = proxy.clone();
@@ -221,9 +227,11 @@ fn main() {
     });
 
     let p = proxy.clone();
-    let connection = agent.connect(move |m| {
-        let _ = p.send_event(UserEvent::ToClient(m));
-    }).expect("connect");
+    let connection = agent
+        .connect(move |m| {
+            let _ = p.send_event(UserEvent::ToClient(m));
+        })
+        .expect("connect");
 
     let p = proxy.clone();
     let controller = build(
@@ -252,7 +260,9 @@ fn main() {
                 let _ = controller.evaluate_script(&format!("window.__pwwvRecv && window.__pwwvRecv({})", serde_json_string(&m)));
             }
             Event::UserEvent(UserEvent::NewPage(reply)) => {
-                let wv = build(WebViewBuilder::new().with_custom_protocol("app".into(), serve(scenario.clone(), echo.clone())).with_url("about:blank"));
+                let wv = build(
+                    WebViewBuilder::new().with_custom_protocol("app".into(), serve(scenario.clone(), echo.clone())).with_url("about:blank"),
+                );
                 let r = agent.add_page(&wv).map_err(|e| e.to_string());
                 pages.push(wv);
                 let _ = reply.send(r);

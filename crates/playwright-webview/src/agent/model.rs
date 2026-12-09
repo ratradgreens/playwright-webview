@@ -3,8 +3,8 @@
 //! One agent exposes one browser with one context. Each attached webview is a page, `page@N` with main
 //! frame `frame@N`; handles carry their page: `element-handle@N:id`, `handle@N:id`.
 
-use super::{Core, PageState, Shared};
 use super::handlers::ProtoError;
+use super::{Core, PageState, Shared};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const PLAYWRIGHT: &str = "Playwright";
