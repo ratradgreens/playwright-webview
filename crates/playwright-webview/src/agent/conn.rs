@@ -1,40 +1,60 @@
-//! Connection handling: upgrade, token and version checks, message loop, writer thread.
+//! Connections: the in-process one for embedded use, and the WebSocket server (upgrade, token and version
+//! checks, message loop, writer thread). Both feed `dispatch`.
 
-use super::{Shared, handlers, model, ws};
-use playwright_webview_protocol::PLAYWRIGHT_MAJOR_MINOR;
+use super::{Core, handlers, model};
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use std::io::{BufReader, BufWriter};
-use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
-use tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tungstenite::http::StatusCode;
 
 static CONN_IDS: AtomicU64 = AtomicU64::new(1);
 
-enum Out {
-    Text(Vec<u8>),
-    Pong(Vec<u8>),
-    Close,
-}
+/// Where messages for the client go: the WebSocket writer thread, or the app's callback.
+pub type Sink = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
 
-/// Sends messages to the connected client through its writer thread.
+/// Sends messages to the connected client.
 #[derive(Clone)]
 pub struct ConnHandle {
-    id: u64,
-    tx: mpsc::Sender<Out>,
+    pub id: u64,
+    sink: Sink,
     /// Set once the initial objects were sent; events before that would reference unknown objects.
     pub ready: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ConnHandle {
+    pub fn new(sink: Sink) -> ConnHandle {
+        ConnHandle { id: CONN_IDS.fetch_add(1, Ordering::Relaxed), sink, ready: Arc::default() }
+    }
+
     pub fn send(&self, msg: Vec<u8>) {
         if debug() {
             eprintln!("[pwwv] > {}", String::from_utf8_lossy(&msg[..msg.len().min(300)]));
         }
-        let _ = self.tx.send(Out::Text(msg));
+        (self.sink)(msg);
+    }
+}
+
+/// Opens the in-process connection. Fails while another client is connected.
+pub fn connect_embedded(core: &Arc<Core>, sink: Sink) -> Result<ConnHandle, crate::Error> {
+    let handle = ConnHandle::new(sink);
+    let mut slot = core.conn.lock().unwrap();
+    if slot.is_some() {
+        return Err(crate::Error::Busy);
+    }
+    *slot = Some(handle.clone());
+    Ok(handle)
+}
+
+/// Ends a connection: the next client starts from `initialize` again.
+pub fn disconnect(core: &Core, handle: &ConnHandle) {
+    let mut slot = core.conn.lock().unwrap();
+    if slot.as_ref().is_some_and(|c| c.id == handle.id) {
+        *slot = None;
+    }
+    drop(slot);
+    for p in core.pages.lock().unwrap().iter() {
+        p.state.lock().unwrap().announced = false;
     }
 }
 
@@ -52,11 +72,11 @@ pub fn timing() -> bool {
 }
 
 /// Handles one command and sends its reply, timing it when [`timing`] is on.
-fn run_command(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, received: Instant) {
+fn run_command(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, received: Instant) {
     if timing() {
         super::ui::take_waited();
     }
-    let reply = handlers::handle(shared, conn, msg);
+    let reply = handlers::handle(core, conn, msg);
     send_reply(conn, msg.id_json(), reply);
     if timing() {
         let waited = super::ui::take_waited();
@@ -108,21 +128,44 @@ impl Incoming {
     }
 }
 
+#[cfg(feature = "automation")]
+pub use server::serve;
+#[cfg(feature = "automation")]
+#[allow(unused_imports)]
+pub use server::version_mismatch;
+
+#[cfg(feature = "automation")]
+mod server {
+use super::*;
+use playwright_webview_protocol::PLAYWRIGHT_MAJOR_MINOR;
+use super::super::ws;
+use std::io::{BufReader, BufWriter};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::http::StatusCode;
+
+enum Out {
+    Text(Vec<u8>),
+    Pong(Vec<u8>),
+    Close,
+}
+
 /// Accept loop. Runs on the agent's listener thread.
-pub fn serve(listener: TcpListener, shared: Arc<Shared>) {
+pub fn serve(listener: TcpListener, core: Arc<Core>) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let shared = shared.clone();
+        let core = core.clone();
         let _ = std::thread::Builder::new().name("playwright-webview-conn".into()).spawn(move || {
-            let _ = handle_connection(stream, shared);
+            let _ = handle_connection(stream, core);
         });
     }
 }
 
-fn handle_connection(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
+fn handle_connection(stream: TcpStream, core: Arc<Core>) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
-    let busy = shared.conn.lock().unwrap().is_some();
-    let token = shared.token.clone();
+    let busy = core.conn.lock().unwrap().is_some();
+    let token = core.token.lock().unwrap().clone();
     // The callback signature is fixed by tungstenite.
     #[allow(clippy::result_large_err)]
     let check = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
@@ -150,9 +193,12 @@ fn handle_connection(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     drop(ws_conn);
 
     let (tx, rx) = mpsc::channel::<Out>();
-    let handle = ConnHandle { id: CONN_IDS.fetch_add(1, Ordering::Relaxed), tx, ready: Arc::default() };
+    let text_tx = std::sync::Mutex::new(tx.clone());
+    let handle = ConnHandle::new(Arc::new(move |m| {
+        let _ = text_tx.lock().unwrap().send(Out::Text(m));
+    }));
     {
-        let mut slot = shared.conn.lock().unwrap();
+        let mut slot = core.conn.lock().unwrap();
         if slot.is_some() {
             return Ok(());
         }
@@ -184,21 +230,16 @@ fn handle_connection(stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
                 if debug() {
                     eprintln!("[pwwv] < {}", String::from_utf8_lossy(&b[..b.len().min(300)]));
                 }
-                dispatch(&shared, &handle, b)
+                dispatch(&core, &handle, b)
             }
             Ok(ws::Message::Ping(p)) => {
-                let _ = handle.tx.send(Out::Pong(p));
+                let _ = tx.send(Out::Pong(p));
             }
             Ok(ws::Message::Close) | Err(_) => break,
         }
     }
-    {
-        let mut slot = shared.conn.lock().unwrap();
-        if slot.as_ref().is_some_and(|c| c.id == handle.id) {
-            *slot = None;
-        }
-    }
-    let _ = handle.tx.send(Out::Close);
+    disconnect(&core, &handle);
+    let _ = tx.send(Out::Close);
     drop(handle);
     let _ = stream.shutdown(std::net::Shutdown::Both);
     let _ = writer.join();
@@ -228,7 +269,10 @@ pub fn version_mismatch(user_agent: &str) -> Option<String> {
     })
 }
 
-fn dispatch(shared: &Arc<Shared>, conn: &ConnHandle, raw: Vec<u8>) {
+}
+
+/// Handles one message from the client. Commands that touch a webview run on their own thread.
+pub fn dispatch(core: &Arc<Core>, conn: &ConnHandle, raw: Vec<u8>) {
     let received = Instant::now();
     let msg: Incoming = match serde_json::from_slice(&raw) {
         Ok(m) => m,
@@ -246,34 +290,37 @@ fn dispatch(shared: &Arc<Shared>, conn: &ConnHandle, raw: Vec<u8>) {
         "initialize" if msg.guid.is_empty() => {
             // A client that connects while the app is still loading its first document would have its
             // first command wiped out by that commit, so wait for it (bounded).
-            let mut st = shared.state.lock().unwrap();
-            if st.nav_seq == 0 && !st.closed {
-                drop(st);
-                let loading = shared.ui.get(|b| b.is_loading()).unwrap_or(false);
-                st = shared.state.lock().unwrap();
-                if loading {
-                    st = shared.cv.wait_timeout_while(st, Duration::from_secs(10), |s| s.nav_seq == 0 && !s.closed).unwrap().0;
+            if let Some(first) = core.first_page() {
+                let st = first.state.lock().unwrap();
+                if st.nav_seq == 0 && !st.closed {
+                    drop(st);
+                    let loading = first.ui.get(|b| b.is_loading()).unwrap_or(false);
+                    let st = first.state.lock().unwrap();
+                    if loading {
+                        drop(first.cv.wait_timeout_while(st, Duration::from_secs(10), |s| s.nav_seq == 0 && !s.closed).unwrap().0);
+                    }
                 }
             }
-            // Under the state lock, so no backend event is lost or sent before its objects exist.
-            for m in model::initial_objects(shared, &st) {
+            // Under the pages lock (taken by initial_objects), so no page is added unannounced in between.
+            let pages = core.pages.lock().unwrap();
+            for m in model::initial_objects(core, &pages) {
                 conn.send(m.into_bytes());
             }
             conn.ready.store(true, Ordering::SeqCst);
-            drop(st);
+            drop(pages);
             conn.send(model::result_message(msg.id_json(), r#"{"playwright":{"guid":"Playwright"}}"#));
             return;
         }
         _ => {}
     }
     if handlers::is_inline(&msg) {
-        run_command(shared, conn, &msg, received);
+        run_command(core, conn, &msg, received);
         return;
     }
-    let shared = shared.clone();
+    let core = core.clone();
     let conn = conn.clone();
     let _ = std::thread::Builder::new().name("playwright-webview-cmd".into()).spawn(move || {
-        run_command(&shared, &conn, &msg, received);
+        run_command(&core, &conn, &msg, received);
     });
 }
 
@@ -291,6 +338,7 @@ fn send_reply(conn: &ConnHandle, id: &str, reply: Result<String, handlers::Proto
 mod tests {
     use super::*;
 
+    #[cfg(feature = "automation")]
     #[test]
     fn version_check() {
         let ok = format!("Playwright/{PLAYWRIGHT_MAJOR_MINOR}.3 (x64; ubuntu 24.04) node/22.0");

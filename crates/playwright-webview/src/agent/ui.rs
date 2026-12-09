@@ -2,6 +2,7 @@
 //! from server threads to the UI thread.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -103,10 +104,15 @@ pub trait Backend {
     /// Answers the open JavaScript dialog.
     fn answer_dialog(&self, accept: bool, prompt_text: Option<String>);
     fn close(&self);
+    /// Shows this webview above the app's other webviews, when the app arranges them.
+    fn bring_to_front(&self) {}
 }
 
 thread_local! {
-    static BACKEND: RefCell<Option<Rc<dyn Backend>>> = const { RefCell::new(None) };
+    /// Backends of the pages whose webviews live on this (UI) thread, by page id.
+    static BACKENDS: RefCell<HashMap<u64, Rc<dyn Backend>>> = RefCell::new(HashMap::new());
+    /// Page id being installed by `Core::add_page`; `set_backend` registers under it.
+    pub(crate) static INSTALLING: Cell<u64> = const { Cell::new(0) };
     /// Time this (server) thread spent waiting for the UI thread and the webview, for overhead timing.
     static WAITED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -116,9 +122,15 @@ pub fn take_waited() -> Duration {
     WAITED.with(|w| w.replace(Duration::ZERO))
 }
 
-/// Installs the backend for this (UI) thread.
+/// Installs the backend of the page being added (call it from the `install` closure of `Core::add_page`).
 pub fn set_backend(b: Rc<dyn Backend>) {
-    BACKEND.with(|cell| *cell.borrow_mut() = Some(b));
+    let id = INSTALLING.with(|c| c.get());
+    BACKENDS.with(|cell| cell.borrow_mut().insert(id, b));
+}
+
+/// Forgets a closed page's backend. Must run on the UI thread that owns it; other threads do nothing.
+pub fn remove_backend(id: u64) {
+    BACKENDS.with(|cell| cell.borrow_mut().remove(&id));
 }
 
 /// A unit of work for the UI thread.
@@ -127,6 +139,8 @@ pub type Task = Box<dyn FnOnce() + Send>;
 /// Posts closures to the UI thread.
 pub struct Ui {
     invoke: Box<dyn Fn(Task) + Send + Sync>,
+    /// The page whose backend this dispatcher reaches (set by `Core::add_page`).
+    pub page: u64,
 }
 
 #[derive(Debug)]
@@ -138,13 +152,14 @@ pub enum CallError {
 
 impl Ui {
     pub fn new(invoke: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static) -> Ui {
-        Ui { invoke: Box::new(invoke) }
+        Ui { invoke: Box::new(invoke), page: 0 }
     }
 
     /// Runs `f` on the UI thread with the backend. Does not wait.
     pub fn run(&self, f: impl FnOnce(&dyn Backend) + Send + 'static) {
+        let page = self.page;
         (self.invoke)(Box::new(move || {
-            let b = BACKEND.with(|cell| cell.borrow().clone());
+            let b = BACKENDS.with(|cell| cell.borrow().get(&page).cloned());
             if let Some(b) = b {
                 f(&*b);
             }

@@ -2,8 +2,8 @@
 //! synthesized GDK events, screenshots through webkit_web_view_get_snapshot.
 
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, Reply, modifiers};
-use crate::agent::{self, INJECTED, PageState, Shared};
-use crate::{Error, Handle};
+use crate::Error;
+use crate::agent::{Core, INJECTED, PageState, Shared};
 use gdk_sys as gs;
 use glib::translate::ToGlibPtr;
 use gtk::prelude::*;
@@ -56,13 +56,25 @@ impl WebKit {
 }
 
 impl crate::Attachable for WebView {
-    fn __attach(&self) -> Result<Handle, Error> {
-        attach(self)
+    fn __attach(&self, core: &Arc<Core>) -> Result<u64, Error> {
+        attach(core, self)
     }
 }
 
-/// Attaches to a WebKitGTK webview. Must run on the GTK main thread.
-pub fn attach(webview: &WebView) -> Result<Handle, Error> {
+impl crate::Attachable for crate::RawWebKitWebView {
+    fn __attach(&self, core: &Arc<Core>) -> Result<u64, Error> {
+        if self.0.is_null() {
+            return Err(Error::Unsupported("null WebKitWebView pointer"));
+        }
+        // SAFETY: the caller promises a live WebKitWebView on this (GTK main) thread; from_glib_none
+        // takes a new reference, so the wrapper keeps it alive independently of the caller's binding.
+        let wv: WebView = unsafe { glib::translate::from_glib_none(self.0 as *mut webkit2gtk::ffi::WebKitWebView) };
+        attach(core, &wv)
+    }
+}
+
+/// Attaches to a WebKitGTK webview as a new page of `core`. Must run on the GTK main thread.
+pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
     let bridge = Bridge::install(webview, BridgeOptions { name: "pwwv", payload: INJECTED });
     let ucm = webview.user_content_manager().ok_or(Error::Unsupported("webview has no user content manager"))?;
     ucm.register_script_message_handler("pwwvpage");
@@ -94,7 +106,7 @@ pub fn attach(webview: &WebView) -> Result<Handle, Error> {
     };
     collect_script_results(webview);
     let wv = webview.clone();
-    agent::start(ui, "webkit", version, initial, move |shared| {
+    core.add_page(ui, "webkit", version, initial, move |shared| {
         let b = Rc::new(WebKit {
             bridge,
             webview: wv.clone(),

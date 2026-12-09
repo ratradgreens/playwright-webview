@@ -12,6 +12,8 @@ pub enum Error {
     EndpointFile(std::io::Error),
     /// The webview refused a call the agent needs to attach.
     Webview(String),
+    /// Another client is already connected to this agent.
+    Busy,
 }
 
 impl std::fmt::Display for Error {
@@ -22,6 +24,7 @@ impl std::fmt::Display for Error {
             Error::AlreadyAttached => write!(f, "playwright-webview: already attached to a webview in this process"),
             Error::EndpointFile(e) => write!(f, "playwright-webview: cannot write the endpoint file: {e}"),
             Error::Webview(e) => write!(f, "playwright-webview: the webview refused a setup call: {e}"),
+            Error::Busy => write!(f, "playwright-webview: another client is already connected to this agent"),
         }
     }
 }

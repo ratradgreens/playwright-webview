@@ -6,6 +6,7 @@ members = [
   "crates/playwright-webview-protocol",
   "crates/playwright-webview-node",
   "examples/wry-minimal",
+  "examples/embedded",
   "examples/android-minimal",
   "benches",
   "benches/size-probe",

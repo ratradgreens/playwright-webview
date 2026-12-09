@@ -4,8 +4,8 @@
 //! use `takeSnapshotWithConfiguration`.
 
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, Reply, modifiers};
-use crate::agent::{self, INJECTED, PageState, Shared};
-use crate::{Error, Handle};
+use crate::agent::{Core, INJECTED, PageState, Shared};
+use crate::Error;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, ProtocolObject, Sel};
@@ -236,21 +236,21 @@ fn cancelled(error: &NSError) -> bool {
 
 #[cfg(feature = "wry")]
 impl crate::Attachable for wry::WebView {
-    fn __attach(&self) -> Result<Handle, Error> {
+    fn __attach(&self, core: &Arc<Core>) -> Result<u64, Error> {
         use wry::WebViewExtMacOS;
         let wv = self.webview();
-        attach(&wv)
+        attach(core, &wv)
     }
 }
 
 impl crate::Attachable for WKWebView {
-    fn __attach(&self) -> Result<Handle, Error> {
-        attach(self)
+    fn __attach(&self, core: &Arc<Core>) -> Result<u64, Error> {
+        attach(core, self)
     }
 }
 
 /// Attaches to a WKWebView. Must run on the main thread.
-pub fn attach(webview: &WKWebView) -> Result<Handle, Error> {
+pub fn attach(core: &Arc<Core>, webview: &WKWebView) -> Result<u64, Error> {
     let mtm = MainThreadMarker::new().ok_or(Error::Unsupported("attach must run on the main thread"))?;
     let bridge = Bridge::install(webview, BridgeOptions { name: "pwwv", payload: INJECTED });
     let ucc = unsafe { webview.configuration().userContentController() };
@@ -276,7 +276,7 @@ pub fn attach(webview: &WKWebView) -> Result<Handle, Error> {
     };
     let version = webkit_version();
     let wv = webview.retain();
-    agent::start(ui, "webkit", version, initial, move |shared| {
+    core.add_page(ui, "webkit", version, initial, move |shared| {
         let close_observer = wv.window().map(|w| {
             let s = shared.clone();
             let block = RcBlock::new(move |_: NonNull<NSNotification>| s.on_backend_event(BackendEvent::Closed));

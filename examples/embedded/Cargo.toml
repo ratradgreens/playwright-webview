@@ -1,0 +1,16 @@
+[package]
+name = "embedded"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "An app that runs Playwright's client in its own webview and drives its other webviews (Agent, embedded mode)."
+
+[dependencies]
+playwright-webview = { path = "../../crates/playwright-webview", features = ["embedded", "wry"] }
+wry = { workspace = true }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { workspace = true }

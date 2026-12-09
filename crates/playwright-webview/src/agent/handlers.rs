@@ -1,7 +1,7 @@
 //! Routes protocol commands to their implementations.
 
 use super::conn::{ConnHandle, Incoming};
-use super::{Shared, model, page};
+use super::{Core, context, model, page};
 use std::sync::Arc;
 
 /// An error returned to the client in Playwright's error shape.
@@ -74,7 +74,6 @@ pub fn is_inline(msg: &Incoming) -> bool {
                 | "BrowserType"
                 | "Android"
                 | "Electron"
-                | "APIRequestContext"
                 | "Browser"
                 | "Playwright"
                 | "WritableStream"
@@ -82,29 +81,25 @@ pub fn is_inline(msg: &Incoming) -> bool {
     )
 }
 
-pub fn handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
+pub fn handle(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming) -> Reply {
     let Some(ty) = model::type_of(&msg.guid) else {
         return Err(ProtoError::new(format!("Unknown object {}", msg.guid)));
     };
     let m = msg.method.as_str();
+    let page_for = || model::page_of(&msg.guid).and_then(|id| core.page(id)).ok_or_else(ProtoError::closed);
     match ty {
-        "Frame" => page::frame(shared, conn, msg, m),
-        "Page" => page::page(shared, conn, msg, m),
-        "JSHandle" | "ElementHandle" => page::js_handle(shared, conn, msg, m),
-        "BrowserContext" => match m {
-            "addInitScript" => page::add_init_script(shared, conn, msg),
-            "createTempFiles" => page::create_temp_files(shared, conn, msg),
-            "close" => Ok("{}".into()),
-            "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => Ok("{}".into()),
-            "updateSubscription" | "setWebSocketInterceptionPatterns" => Ok("{}".into()),
-            "pause" | "enableRecorder" | "disableRecorder" => Ok("{}".into()),
-            _ => Err(ProtoError::unsupported(ty, m)),
-        },
+        "Frame" => page::frame(&page_for()?, conn, msg, m),
+        "Page" => page::page(&page_for()?, conn, msg, m),
+        "JSHandle" | "ElementHandle" => page::js_handle(&page_for()?, conn, msg, m),
+        "BrowserContext" => context::command(core, conn, msg, m),
+        "BindingCall" => context::binding_call(core, conn, msg, m),
+        "Route" => context::route_command(core, conn, msg, m),
+        "Request" => context::request_command(core, conn, msg, m),
         "Browser" => match m {
             "close" | "killForTests" => Ok("{}".into()),
             "newContext" | "newContextForReuse" => Err(ProtoError::new(format!(
-                "Browser.newContext is not supported by playwright-webview: an app exposes one context with one page. \
-                 Use browser.contexts()[0].pages()[0] instead. ({})",
+                "Browser.newContext is not supported by playwright-webview: an app exposes one context. \
+                 Use browser.contexts()[0] instead. ({})",
                 platform()
             ))),
             "newBrowserCDPSession" | "startTracing" | "stopTracing" => Err(ProtoError::unsupported(ty, m)),
@@ -115,16 +110,17 @@ pub fn handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply 
             "tracingStopChunk" => Ok(r#"{"entries":[]}"#.into()),
             _ => Err(ProtoError::unsupported(ty, m)),
         },
-        "Debugger" | "APIRequestContext" => match m {
+        "Debugger" => match m {
             "dispose" => Ok("{}".into()),
             _ => Err(ProtoError::unsupported(ty, m)),
         },
-        "Dialog" => page::dialog(shared, msg, m),
+        "APIRequestContext" => context::api_request(core, conn, msg, m),
+        "Dialog" => page::dialog(&page_for()?, msg, m),
         "Disposable" => match m {
-            "dispose" => page::dispose_init_script(shared, conn, msg),
+            "dispose" => page::dispose_init_script(core, conn, msg),
             _ => Err(ProtoError::unsupported(ty, m)),
         },
-        "WritableStream" => page::writable_stream(shared, msg, m),
+        "WritableStream" => page::writable_stream(core, msg, m),
         _ => Err(ProtoError::unsupported(ty, m)),
     }
 }

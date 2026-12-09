@@ -4,28 +4,18 @@
 //! Copyright (c) Microsoft Corporation, Apache-2.0. Modified by playwright-webview contributors:
 //! rewritten in Rust around a single page and an in-page script that does the waiting.
 
-use super::conn::{ConnHandle, Incoming};
+use super::conn::{ConnHandle, Incoming, Metadata};
 use super::handlers::{ProtoError, Reply};
 use super::keys::{key_def, split_combo};
 use super::ui::{CallError, InputEvent, KeyDef, MouseButton, modifiers};
-use super::{Shared, model};
+use super::{Core, Shared, model};
 use base64::Engine;
 use playwright_webview_protocol as p;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-#[derive(Default)]
-struct InputState {
-    x: f64,
-    y: f64,
-    modifiers: u32,
-    buttons: Vec<MouseButton>,
-}
-
-static INPUT: Mutex<InputState> = Mutex::new(InputState { x: 0.0, y: 0.0, modifiers: 0, buttons: Vec::new() });
 
 /// Per-command context.
 struct Ctx<'a> {
@@ -135,7 +125,7 @@ fn target(selector: &str, strict: Option<bool>) -> Value {
 }
 
 fn handle_target(guid: &str) -> Value {
-    json!({ "handle": guid.rsplit('@').next().unwrap_or("0") })
+    json!({ "handle": model::local_id(guid) })
 }
 
 fn ok() -> Reply {
@@ -248,7 +238,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
         "setInputFiles" => {
             let v: Value = c.params()?;
             let mut t = target(v["selector"].as_str().unwrap_or(""), v["strict"].as_bool());
-            t["payloads"] = input_files(c.shared, &v)?;
+            t["payloads"] = input_files(&c.shared.core, &v)?;
             c.page("setInputFiles", t)?;
             ok()
         }
@@ -317,7 +307,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
                 return Err(ProtoError::new(format!("Failed to find element matching selector \"{selector}\"")));
             }
             let n = ids.len() as u64;
-            let mut handles: Vec<Value> = ids.iter().map(|id| json!({ "guid": format!("element-handle@{id}") })).collect();
+            let mut handles: Vec<Value> = ids.iter().map(|id| json!({ "guid": format!("element-handle@{}:{id}", c.shared.id) })).collect();
             let mut arg_value = v.get("arg").and_then(|a| a.get("value")).cloned().unwrap_or(json!({"v":"undefined"}));
             handles.extend(v.get("arg").and_then(|a| a.get("handles")).and_then(Value::as_array).into_iter().flatten().cloned());
             shift_handle_indexes_by(&mut arg_value, n);
@@ -353,8 +343,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
                 .flatten()
                 .filter_map(Value::as_u64)
                 .map(|id| {
-                    let guid = format!("element-handle@{id}");
-                    c.send(model::create(model::FRAME, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+                    let guid = format!("element-handle@{}:{id}", c.shared.id);
+                    c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
                     guid
                 })
                 .collect();
@@ -378,9 +368,9 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             }
             let r = c.page("waitForSelector", t)?;
             if let Some(h) = r.get("handle").and_then(Value::as_u64) {
-                let guid = format!("element-handle@{h}");
+                let guid = format!("element-handle@{}:{h}", c.shared.id);
                 let preview = r.get("preview").and_then(Value::as_str).unwrap_or("JSHandle@node");
-                c.send(model::create(model::FRAME, "ElementHandle", &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+                c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
                 return Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#));
             }
             ok()
@@ -437,8 +427,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             ensure_main(&c)?;
             let r = c.page("lastElement", json!({}))?;
             let h = r.get("handle").and_then(Value::as_u64).unwrap_or(0);
-            let guid = format!("element-handle@{h}");
-            c.send(model::create(model::FRAME, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+            let guid = format!("element-handle@{}:{h}", c.shared.id);
+            c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
             Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#))
         }
         _ => Err(ProtoError::unsupported("Frame", m)),
@@ -535,7 +525,7 @@ fn click(c: &Ctx, t: Value, o: ClickOpts) -> Reply {
 
 /// Presses extra modifiers around an action, as Playwright does for click({ modifiers }).
 fn with_modifiers(c: &Ctx, extra: u32, f: impl FnOnce(&Ctx)) {
-    let have = INPUT.lock().unwrap().modifiers;
+    let have = c.shared.input.lock().unwrap().modifiers;
     let add = extra & !have;
     let names = [(modifiers::ALT, "Alt"), (modifiers::CONTROL, "Control"), (modifiers::META, "Meta"), (modifiers::SHIFT, "Shift")];
     for (bit, n) in names {
@@ -558,7 +548,7 @@ fn settle(c: &Ctx) {
 
 fn mouse_move(c: &Ctx, x: f64, y: f64, steps: u32) {
     let (fx, fy, m) = {
-        let s = INPUT.lock().unwrap();
+        let s = c.shared.input.lock().unwrap();
         (s.x, s.y, s.modifiers)
     };
     let steps = steps.max(1);
@@ -567,14 +557,14 @@ fn mouse_move(c: &Ctx, x: f64, y: f64, steps: u32) {
         let (px, py) = (fx + (x - fx) * t, fy + (y - fy) * t);
         c.shared.ui.run(move |b| b.input(InputEvent::MouseMove { x: px, y: py, modifiers: m }));
     }
-    let mut s = INPUT.lock().unwrap();
+    let mut s = c.shared.input.lock().unwrap();
     s.x = x;
     s.y = y;
 }
 
 fn mouse_button(c: &Ctx, down: bool, button: MouseButton, click_count: u32) {
     let (x, y, m) = {
-        let mut s = INPUT.lock().unwrap();
+        let mut s = c.shared.input.lock().unwrap();
         if down {
             s.buttons.push(button);
         } else {
@@ -593,7 +583,7 @@ fn mouse_button(c: &Ctx, down: bool, button: MouseButton, click_count: u32) {
 
 fn key_event(c: &Ctx, down: bool, k: &KeyDef) {
     let m = {
-        let mut s = INPUT.lock().unwrap();
+        let mut s = c.shared.input.lock().unwrap();
         if k.modifier != 0 {
             if down {
                 s.modifiers |= k.modifier;
@@ -609,8 +599,8 @@ fn key_event(c: &Ctx, down: bool, k: &KeyDef) {
     });
 }
 
-fn resolve_key(name: &str) -> Result<KeyDef, ProtoError> {
-    let shift = INPUT.lock().unwrap().modifiers & modifiers::SHIFT != 0;
+fn resolve_key(c: &Ctx, name: &str) -> Result<KeyDef, ProtoError> {
+    let shift = c.shared.input.lock().unwrap().modifiers & modifiers::SHIFT != 0;
     key_def(name, shift).ok_or_else(|| ProtoError::new(format!("Unknown key: \"{name}\"")))
 }
 
@@ -618,14 +608,14 @@ fn press(c: &Ctx, combo: &str, delay: f64) -> Result<(), ProtoError> {
     let parts = split_combo(combo);
     let mut defs = Vec::new();
     for (i, name) in parts.iter().enumerate() {
-        let d = resolve_key(name)?;
+        let d = resolve_key(c, name)?;
         if i + 1 < parts.len() {
             key_event(c, true, &d);
         }
         defs.push(d);
     }
     let main = defs.last().cloned().ok_or_else(|| ProtoError::new("Empty key"))?;
-    let main = resolve_key(parts.last().unwrap()).unwrap_or(main);
+    let main = resolve_key(c, parts.last().unwrap()).unwrap_or(main);
     key_event(c, true, &main);
     if delay > 0.0 {
         std::thread::sleep(Duration::from_millis(delay as u64));
@@ -671,7 +661,7 @@ fn set_checked(c: &Ctx, t: Value, want: bool, position: Option<(f64, f64)>, forc
     ok()
 }
 
-fn input_files(shared: &Shared, v: &Value) -> Result<Value, ProtoError> {
+fn input_files(core: &Core, v: &Value) -> Result<Value, ProtoError> {
     if let Some(p) = v.get("payloads").and_then(Value::as_array) {
         return Ok(Value::Array(p.clone()));
     }
@@ -684,7 +674,7 @@ fn input_files(shared: &Shared, v: &Value) -> Result<Value, ProtoError> {
     }
     for s in v.get("streams").and_then(Value::as_array).into_iter().flatten() {
         let guid = s["guid"].as_str().unwrap_or("");
-        let path = shared.temp_files.lock().unwrap().remove(guid).ok_or_else(ProtoError::closed)?;
+        let path = core.temp_files.lock().unwrap().remove(guid).ok_or_else(ProtoError::closed)?;
         paths.push((path, true));
     }
     let mut out = Vec::new();
@@ -896,7 +886,7 @@ fn main_result(c: &Ctx, r: Result<String, CallError>) -> Result<String, ProtoErr
 
 /// Main-world reference for a handle guid: \`{"m":id}\` for JS handles, \`{"e":id}\` for element handles.
 fn handle_ref(guid: &str) -> Value {
-    let id = guid.rsplit('@').next().unwrap_or("0");
+    let id = model::local_id(guid);
     if guid.starts_with("element-handle@") { json!({ "e": id }) } else { json!({ "m": id }) }
 }
 
@@ -906,11 +896,11 @@ fn create_handle(c: &Ctx, r: &Value) -> String {
     let is_el = r.get("element").and_then(Value::as_bool).unwrap_or(false);
     let (ty, guid) = if is_el {
         let eid = r.get("eid").map(|h| h.to_string()).unwrap_or(id.clone());
-        ("ElementHandle", format!("element-handle@{eid}"))
+        ("ElementHandle", format!("element-handle@{}:{eid}", c.shared.id))
     } else {
-        ("JSHandle", format!("handle@{id}"))
+        ("JSHandle", format!("handle@{}:{id}", c.shared.id))
     };
-    c.send(model::create(model::FRAME, ty, &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+    c.send(model::create(&c.shared.frame_guid, ty, &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
     guid
 }
 
@@ -1092,7 +1082,7 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
         }
         "keyboardDown" | "keyboardUp" => {
             let v: Value = c.params()?;
-            let d = resolve_key(v["key"].as_str().unwrap_or(""))?;
+            let d = resolve_key(&c, v["key"].as_str().unwrap_or(""))?;
             key_event(&c, m == "keyboardDown", &d);
             settle(&c);
             ok()
@@ -1144,7 +1134,7 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
         "mouseWheel" => {
             let v: Value = c.params()?;
             let (x, y, md) = {
-                let s = INPUT.lock().unwrap();
+                let s = c.shared.input.lock().unwrap();
                 (s.x, s.y, s.modifiers)
             };
             let (dx, dy) = (v["deltaX"].as_f64().unwrap_or(0.0), v["deltaY"].as_f64().unwrap_or(0.0));
@@ -1166,7 +1156,12 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
             ok()
         }
         "addInitScript" => add_init_script(shared, conn, msg),
-        "bringToFront" | "requestGC" | "updateSubscription" => ok(),
+        "exposeBinding" => super::context::expose_binding(&c.shared.core, conn, msg, Some(c.shared)),
+        "bringToFront" => {
+            c.shared.ui.run(|b| b.bring_to_front());
+            ok()
+        }
+        "requestGC" | "updateSubscription" => ok(),
         "setDefaultTimeoutNoReply" | "setDefaultNavigationTimeoutNoReply" => ok(),
         _ => Err(ProtoError::unsupported("Page", m)),
     }
@@ -1189,16 +1184,19 @@ fn screenshot(c: &Ctx, full: bool, clip: Option<[f64; 4]>) -> Reply {
 pub fn add_init_script(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
     let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
     let src = v["source"].as_str().unwrap_or("").to_string();
-    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    let id = shared.core.next_id.fetch_add(1, Ordering::Relaxed);
     shared.ui.run(move |b| b.add_init_script(id, &src));
     let guid = format!("disposable@{id}");
     conn.send(model::create(&msg.guid, "Disposable", &guid, "{}").into_bytes());
     Ok(format!(r#"{{"disposable":{{"guid":{}}}}}"#, model::js(&guid)))
 }
 
-pub fn dispose_init_script(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
+pub fn dispose_init_script(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming) -> Reply {
     if let Some(id) = msg.guid.strip_prefix("disposable@").and_then(|s| s.parse::<u64>().ok()) {
-        shared.ui.run(move |b| b.remove_init_script(id));
+        core.context.lock().unwrap().remove_script(id);
+        for p in core.pages.lock().unwrap().iter() {
+            p.ui.run(move |b| b.remove_init_script(id));
+        }
     }
     conn.send(model::dispose(&msg.guid).into_bytes());
     ok()
@@ -1206,12 +1204,12 @@ pub fn dispose_init_script(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incomi
 
 /// BrowserContext.createTempFiles: a remote client uploads local files through one WritableStream
 /// per file before calling setInputFiles with those streams.
-pub fn create_temp_files(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming) -> Reply {
+pub fn create_temp_files(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming) -> Reply {
     let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
     if v.get("rootDirName").is_some_and(|r| !r.is_null()) {
         return Err(ProtoError::unsupported("BrowserContext", "createTempFiles for a directory"));
     }
-    let dir = std::env::temp_dir().join(format!("pwwv-{}-{}", std::process::id(), shared.next_id.fetch_add(1, Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!("pwwv-{}-{}", std::process::id(), core.next_id.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).map_err(|e| ProtoError::new(format!("cannot create {}: {e}", dir.display())))?;
     let mut streams = Vec::new();
     for item in v["items"].as_array().into_iter().flatten() {
@@ -1222,17 +1220,17 @@ pub fn create_temp_files(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming
         if let Some(ms) = item["lastModifiedMs"].as_f64() {
             let _ = file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0.0) as u64));
         }
-        let guid = format!("writable-stream@{}", shared.next_id.fetch_add(1, Ordering::Relaxed));
+        let guid = format!("writable-stream@{}", core.next_id.fetch_add(1, Ordering::Relaxed));
         conn.send(model::create(model::CONTEXT, "WritableStream", &guid, "{}").into_bytes());
-        shared.temp_files.lock().unwrap().insert(guid.clone(), path);
+        core.temp_files.lock().unwrap().insert(guid.clone(), path);
         streams.push(json!({ "guid": guid }));
     }
     Ok(json!({ "writableStreams": streams }).to_string())
 }
 
-pub fn writable_stream(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
+pub fn writable_stream(core: &Arc<Core>, msg: &Incoming, m: &str) -> Reply {
     use std::io::Write;
-    let path = shared.temp_files.lock().unwrap().get(&msg.guid).cloned().ok_or_else(ProtoError::closed)?;
+    let path = core.temp_files.lock().unwrap().get(&msg.guid).cloned().ok_or_else(ProtoError::closed)?;
     match m {
         "write" => {
             let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
@@ -1260,6 +1258,14 @@ pub fn dialog(shared: &Arc<Shared>, msg: &Incoming, m: &str) -> Reply {
         }
         _ => Err(ProtoError::unsupported("Dialog", m)),
     }
+}
+
+/// Evaluates a function in a page's main world for the agent itself (binding results, routes), with a
+/// serialized argument. Returns the serialized result.
+pub fn eval_internal(shared: &Arc<Shared>, conn: &ConnHandle, function: &str, arg_value: Value, timeout_ms: f64) -> Result<Value, ProtoError> {
+    let msg = Incoming { id: None, guid: String::new(), method: String::new(), params: None, metadata: Some(Metadata { timeout: Some(timeout_ms) }) };
+    let c = Ctx::new(shared, conn, &msg);
+    evaluate(&c, function, Some(true), &json!({ "value": arg_value, "handles": [] }), None, true)
 }
 
 /// Main-world helper: evaluation, value serialization (Playwright's SerializedValue format) and

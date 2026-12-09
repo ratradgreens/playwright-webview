@@ -15,16 +15,19 @@ include = ["src/**/*.rs", "assets/injected.min.js", "Cargo.toml", "README.md", "
 
 [features]
 default = []
-# Opens the automation server. Off by default. Refused in release builds unless allow-release-builds is set.
-automation = [
+# The agent with an in-process connection (`Agent`): the app runs Playwright's client itself and carries
+# the protocol over its own channel. Nothing listens on a socket, so release builds may use it.
+embedded = [
   "dep:serde",
   "dep:serde_json",
   "dep:tungstenite",
-  "dep:getrandom",
   "dep:base64",
   "dep:playwright-webview-protocol",
   "dep:playwright-webview-bridge",
 ]
+# Also opens the loopback WebSocket server for external clients (`attach`, `Agent::listen`). Off by
+# default. Refused in release builds unless allow-release-builds is set.
+automation = ["embedded", "dep:getrandom"]
 allow-release-builds = []
 # Exposes internal message encoding for benches/ (criterion). Not for applications.
 bench = ["automation"]

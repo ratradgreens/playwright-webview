@@ -1,28 +1,33 @@
-//! The automation agent: loopback WebSocket server, Playwright object model, command handlers.
+//! The automation agent: Playwright object model, command handlers, and the connections that carry the
+//! protocol (in-process for embedded use, a loopback WebSocket server for test clients).
+//!
+//! One [`Core`] is one browser with one context. Each attached webview is a page in it ([`Shared`]).
 // Until a backend exists for the target, the agent is compiled but unused there.
-#![cfg_attr(not(all(target_os = "linux", feature = "webkitgtk")), allow(dead_code, unused_imports))]
+#![cfg_attr(
+    not(any(all(target_os = "linux", feature = "webkitgtk"), all(target_os = "android", feature = "android"))),
+    allow(dead_code, unused_imports)
+)]
 
 pub(crate) mod conn;
+pub(crate) mod context;
 mod handlers;
 mod keys;
 pub(crate) mod model;
 mod page;
 pub mod ui;
+#[cfg(feature = "automation")]
 mod ws;
 
-use crate::{ENV_ENDPOINT_FILE, ENV_PORT, Error, Handle};
-use std::collections::VecDeque;
-use std::net::{Ipv4Addr, TcpListener};
+use crate::Error;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use ui::{BackendEvent, Ui};
 
-static ATTACHED: AtomicBool = AtomicBool::new(false);
-
 /// The in-page script, built from `injected/` and embedded at compile time.
 pub const INJECTED: &str = include_str!("../../assets/injected.min.js");
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct PageState {
     pub url: String,
     pub dcl: bool,
@@ -36,26 +41,173 @@ pub struct PageState {
     pub crashed: bool,
     pub viewport: (i32, i32),
     pub dialogs: VecDeque<u64>,
+    /// Announced to the connected client (its objects exist on the client side).
+    pub announced: bool,
 }
 
-/// State shared by the UI thread and the server threads.
-pub struct Shared {
-    pub ui: Ui,
-    pub token: String,
-    pub engine_name: &'static str,
-    pub engine_version: String,
-    pub state: Mutex<PageState>,
-    pub cv: Condvar,
+#[derive(Default)]
+pub struct InputState {
+    pub x: f64,
+    pub y: f64,
+    pub modifiers: u32,
+    pub buttons: Vec<ui::MouseButton>,
+}
+
+/// Creates a webview for `BrowserContext.newPage`. Called on a command thread (never the UI thread);
+/// returns once the new webview is attached with [`Core::add_page`], with that page's id.
+pub type NewPageFn = dyn Fn() -> Result<u64, String> + Send + Sync;
+
+/// One browser context: every page, the connection, and context-wide state.
+pub struct Core {
     pub conn: Mutex<Option<conn::ConnHandle>>,
     pub next_id: AtomicU64,
+    page_seq: AtomicU64,
     /// Files created by BrowserContext.createTempFiles, by WritableStream guid.
-    pub temp_files: Mutex<std::collections::HashMap<String, std::path::PathBuf>>,
+    pub temp_files: Mutex<HashMap<String, std::path::PathBuf>>,
+    /// Live pages in creation order. Guarded together with `conn` readiness for announcements.
+    pub pages: Mutex<Vec<Arc<Shared>>>,
+    pub pages_cv: Condvar,
+    /// Engine name and version, from the first page (the compile target's engine until then).
+    pub engine: Mutex<(&'static str, String)>,
+    pub context: Mutex<context::ContextState>,
+    pub new_page: Mutex<Option<Arc<NewPageFn>>>,
+    /// Token for the WebSocket server (empty when it is not running).
+    pub token: Mutex<String>,
+    pub listening: AtomicBool,
+}
+
+impl Core {
+    pub fn new() -> Arc<Core> {
+        Arc::new(Core {
+            conn: Mutex::new(None),
+            next_id: AtomicU64::new(1),
+            page_seq: AtomicU64::new(1),
+            temp_files: Mutex::new(HashMap::new()),
+            pages: Mutex::new(Vec::new()),
+            pages_cv: Condvar::new(),
+            engine: Mutex::new((default_engine(), String::new())),
+            context: Mutex::new(Default::default()),
+            new_page: Mutex::new(None),
+            token: Mutex::new(String::new()),
+            listening: AtomicBool::new(false),
+        })
+    }
+
+    /// The page with this id, if it is still open.
+    pub fn page(&self, id: u64) -> Option<Arc<Shared>> {
+        self.pages.lock().unwrap().iter().find(|p| p.id == id).cloned()
+    }
+
+    pub fn first_page(&self) -> Option<Arc<Shared>> {
+        self.pages.lock().unwrap().first().cloned()
+    }
+
+    /// The connected client, when its initial objects were sent.
+    pub fn ready_conn(&self) -> Option<conn::ConnHandle> {
+        self.conn.lock().unwrap().as_ref().filter(|c| c.ready.load(Ordering::SeqCst)).cloned()
+    }
+
+    /// Registers a page for an already-created backend. Called on the UI thread by backends; `install`
+    /// builds the backend and calls [`ui::set_backend`] on this thread before the page is announced.
+    pub fn add_page(
+        self: &Arc<Core>,
+        mut ui: Ui,
+        engine_name: &'static str,
+        engine_version: String,
+        initial: PageState,
+        install: impl FnOnce(Arc<Shared>),
+    ) -> Result<u64, Error> {
+        let id = self.page_seq.fetch_add(1, Ordering::SeqCst);
+        ui.page = id;
+        {
+            let mut e = self.engine.lock().unwrap();
+            if e.1.is_empty() {
+                *e = (engine_name, engine_version);
+            }
+        }
+        let shared = Arc::new(Shared {
+            id,
+            core: self.clone(),
+            ui,
+            state: Mutex::new(initial),
+            cv: Condvar::new(),
+            input: Mutex::new(InputState::default()),
+            page_guid: format!("page@{id}"),
+            frame_guid: format!("frame@{id}"),
+        });
+        ui::INSTALLING.with(|c| c.set(id));
+        install(shared.clone());
+        ui::INSTALLING.with(|c| c.set(0));
+        // Context-wide init scripts and bindings apply to every page.
+        let scripts = self.context.lock().unwrap().page_scripts();
+        if !scripts.is_empty() {
+            shared.ui.run(move |b| {
+                for (sid, src) in scripts {
+                    b.add_init_script(sid, &src);
+                }
+            });
+        }
+        let mut pages = self.pages.lock().unwrap();
+        pages.push(shared.clone());
+        if let Some(c) = self.ready_conn() {
+            let mut st = shared.state.lock().unwrap();
+            for m in model::page_objects(self, &shared, &st) {
+                c.send(m.into_bytes());
+            }
+            st.announced = true;
+        }
+        drop(pages);
+        self.pages_cv.notify_all();
+        Ok(id)
+    }
+
+    /// Drops a closed page.
+    pub fn remove_page(&self, id: u64) {
+        self.pages.lock().unwrap().retain(|p| p.id != id);
+        self.pages_cv.notify_all();
+    }
+}
+
+impl Default for PageState {
+    fn default() -> Self {
+        PageState {
+            url: String::new(),
+            dcl: false,
+            load: false,
+            nav_seq: 0,
+            main_ready: 0,
+            last_nav_error: None,
+            closed: false,
+            crashed: false,
+            viewport: (0, 0),
+            dialogs: VecDeque::new(),
+            announced: false,
+        }
+    }
+}
+
+fn default_engine() -> &'static str {
+    if cfg!(any(target_os = "windows", target_os = "android")) { "chromium" } else { "webkit" }
+}
+
+/// One page (one webview). State shared by the UI thread and the command threads.
+pub struct Shared {
+    pub id: u64,
+    pub core: Arc<Core>,
+    pub ui: Ui,
+    pub state: Mutex<PageState>,
+    pub cv: Condvar,
+    pub input: Mutex<InputState>,
+    pub page_guid: String,
+    pub frame_guid: String,
 }
 
 impl Shared {
     /// Called by backends on the UI thread.
     pub fn on_backend_event(&self, ev: BackendEvent) {
+        let frame = self.frame_guid.as_str();
         let mut out: Vec<String> = Vec::new();
+        let mut closed = false;
         {
             let mut st = self.state.lock().unwrap();
             match ev {
@@ -64,15 +216,15 @@ impl Shared {
                     st.nav_seq += 1;
                     st.last_nav_error = None;
                     if st.load {
-                        out.push(model::event(model::FRAME, "loadstate", r#"{"remove":"load"}"#));
+                        out.push(model::event(frame, "loadstate", r#"{"remove":"load"}"#));
                     }
                     if st.dcl {
-                        out.push(model::event(model::FRAME, "loadstate", r#"{"remove":"domcontentloaded"}"#));
+                        out.push(model::event(frame, "loadstate", r#"{"remove":"domcontentloaded"}"#));
                     }
                     st.dcl = false;
                     st.load = false;
                     out.push(model::event(
-                        model::FRAME,
+                        frame,
                         "navigated",
                         &format!(r#"{{"url":{},"name":"","newDocument":{{}}}}"#, model::js(&url)),
                     ));
@@ -80,49 +232,53 @@ impl Shared {
                 BackendEvent::DomContentLoaded => {
                     if !st.dcl {
                         st.dcl = true;
-                        out.push(model::event(model::FRAME, "loadstate", r#"{"add":"domcontentloaded"}"#));
+                        out.push(model::event(frame, "loadstate", r#"{"add":"domcontentloaded"}"#));
                     }
                 }
                 BackendEvent::Load => {
                     if !st.dcl {
                         st.dcl = true;
-                        out.push(model::event(model::FRAME, "loadstate", r#"{"add":"domcontentloaded"}"#));
+                        out.push(model::event(frame, "loadstate", r#"{"add":"domcontentloaded"}"#));
                     }
                     if !st.load {
                         st.load = true;
-                        out.push(model::event(model::FRAME, "loadstate", r#"{"add":"load"}"#));
+                        out.push(model::event(frame, "loadstate", r#"{"add":"load"}"#));
                     }
                 }
                 BackendEvent::NavigationFailed { url, error } => {
                     st.last_nav_error = Some(error.clone());
                     st.nav_seq += 1;
                     out.push(model::event(
-                        model::FRAME,
+                        frame,
                         "navigated",
                         &format!(r#"{{"url":{},"name":"","error":{}}}"#, model::js(&url), model::js(&error)),
                     ));
                 }
                 BackendEvent::Page(json) => {
-                    if let Some(m) = model::page_event_to_protocol(&json, &self.next_id) {
+                    if let Some(m) = context::page_event(self, &json) {
                         out.extend(m);
                     }
                 }
                 BackendEvent::Dialog { kind, message, default_value } => {
-                    let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+                    let id = self.core.next_id.fetch_add(1, Ordering::Relaxed);
                     st.dialogs.push_back(id);
-                    out.extend(model::dialog_messages(id, kind, &message, &default_value));
+                    out.extend(model::dialog_messages(self, id, kind, &message, &default_value));
                 }
                 BackendEvent::Closed => {
-                    st.closed = true;
-                    out.push(model::event(model::PAGE, "close", "{}"));
+                    if !st.closed {
+                        st.closed = true;
+                        closed = true;
+                        out.push(model::event(&self.page_guid, "close", "{}"));
+                    }
                 }
                 BackendEvent::Crashed => {
                     st.crashed = true;
-                    out.push(model::event(model::PAGE, "crash", "{}"));
+                    out.push(model::event(&self.page_guid, "crash", "{}"));
                 }
             }
             if !out.is_empty()
-                && let Some(c) = self.conn.lock().unwrap().as_ref().filter(|c| c.ready.load(Ordering::SeqCst))
+                && st.announced
+                && let Some(c) = self.core.ready_conn()
             {
                 for m in out {
                     c.send(m.into_bytes());
@@ -130,39 +286,38 @@ impl Shared {
             }
         }
         self.cv.notify_all();
+        if closed {
+            self.core.remove_page(self.id);
+            ui::remove_backend(self.id);
+        }
+    }
+
+    /// Sends a message to the client when this page is announced to it.
+    pub fn send(&self, m: String) {
+        if self.state.lock().unwrap().announced
+            && let Some(c) = self.core.ready_conn()
+        {
+            c.send(m.into_bytes());
+        }
     }
 }
 
-/// Starts the server for an already-created backend. Called on the UI thread by backends.
-pub fn start(
-    ui: Ui,
-    engine_name: &'static str,
-    engine_version: String,
-    initial: PageState,
-    install: impl FnOnce(Arc<Shared>),
-) -> Result<Handle, Error> {
-    if ATTACHED.swap(true, Ordering::SeqCst) {
+/// Starts the loopback WebSocket server for `core` and prints the endpoint line.
+#[cfg(feature = "automation")]
+pub fn listen(core: &Arc<Core>) -> Result<String, Error> {
+    use crate::{ENV_ENDPOINT_FILE, ENV_PORT};
+    use std::net::{Ipv4Addr, TcpListener};
+    if core.listening.swap(true, Ordering::SeqCst) {
         return Err(Error::AlreadyAttached);
     }
     let port: u16 = std::env::var(ENV_PORT).ok().and_then(|p| p.parse().ok()).unwrap_or(0);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| {
-        ATTACHED.store(false, Ordering::SeqCst);
+        core.listening.store(false, Ordering::SeqCst);
         Error::Bind(e)
     })?;
     let addr = listener.local_addr().map_err(Error::Bind)?;
     let token = new_token();
-    let shared = Arc::new(Shared {
-        ui,
-        token: token.clone(),
-        engine_name,
-        engine_version,
-        state: Mutex::new(initial),
-        cv: Condvar::new(),
-        conn: Mutex::new(None),
-        next_id: AtomicU64::new(1),
-        temp_files: Mutex::new(Default::default()),
-    });
-    install(shared.clone());
+    *core.token.lock().unwrap() = token.clone();
     let endpoint = format!("ws://127.0.0.1:{}/{}", addr.port(), token);
     let line = format!("PLAYWRIGHT_WEBVIEW_ENDPOINT={endpoint}");
     if let Ok(path) = std::env::var(ENV_ENDPOINT_FILE)
@@ -176,10 +331,12 @@ pub fn start(
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
     }
-    std::thread::Builder::new().name("playwright-webview".into()).spawn(move || conn::serve(listener, shared)).map_err(Error::Bind)?;
-    Ok(Handle { endpoint: Some(endpoint) })
+    let core = core.clone();
+    std::thread::Builder::new().name("playwright-webview".into()).spawn(move || conn::serve(listener, core)).map_err(Error::Bind)?;
+    Ok(endpoint)
 }
 
+#[cfg(feature = "automation")]
 fn new_token() -> String {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect("playwright-webview: no OS randomness");
@@ -190,7 +347,7 @@ fn new_token() -> String {
     s
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "automation"))]
 mod tests {
     #[test]
     fn token_is_random_hex() {

@@ -3,8 +3,8 @@
 //! Work for the UI thread is posted to a message-only window created on that thread.
 
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, Reply};
-use crate::agent::{self, INJECTED, PageState, Shared};
-use crate::{Error, Handle};
+use crate::agent::{Core, INJECTED, PageState, Shared};
+use crate::Error;
 use playwright_webview_bridge::{Bridge, BridgeError, BridgeOptions, World};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -87,7 +87,7 @@ impl WebView2 {
 }
 
 /// Attaches to a WebView2 controller. Must run on the UI thread that created it.
-pub fn attach(controller: &ICoreWebView2Controller) -> Result<Handle, Error> {
+pub fn attach(core: &Arc<Core>, controller: &ICoreWebView2Controller) -> Result<u64, Error> {
     let webview = unsafe { controller.CoreWebView2() }.map_err(win)?;
     dispatcher()?;
     let bridge = Bridge::install(&webview, BridgeOptions { name: "pwwv", payload: INJECTED }).map_err(|e| Error::Webview(e.to_string()))?;
@@ -121,7 +121,7 @@ pub fn attach(controller: &ICoreWebView2Controller) -> Result<Handle, Error> {
         ..Default::default()
     };
     let controller = controller.clone();
-    agent::start(ui, "chromium", version, initial, move |shared: Arc<Shared>| {
+    core.add_page(ui, "chromium", version, initial, move |shared: Arc<Shared>| {
         let b = Rc::new(WebView2 {
             bridge,
             webview,
