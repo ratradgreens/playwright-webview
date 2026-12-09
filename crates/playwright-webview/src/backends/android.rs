@@ -145,6 +145,13 @@ fn remember_java(env: &JNIEnv, class: &JClass) {
     }
 }
 
+/// `Pwwv.nativeInit()` (from `setPageFactory`): remembers the class, so `context.newPage()` can ask the
+/// page factory before any WebView was attached.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_pwwv_Pwwv_nativeInit(env: JNIEnv, class: JClass) {
+    remember_java(&env, &class);
+}
+
 /// `Pwwv.nativeAttach(tag, width, height, port)`: the WebView's document carries `tag`; make it a page.
 /// `port` < 0 adds it to the app's agent (`Agent::attach_android`); otherwise to the test server's agent,
 /// which listens on `port` (0 picks one; feature `automation`). The size is the WebView's in CSS pixels.

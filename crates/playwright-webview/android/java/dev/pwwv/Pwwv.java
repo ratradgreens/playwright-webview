@@ -36,6 +36,9 @@ import org.json.JSONObject;
  * It also replaces the WebView's {@link WebChromeClient} with one that hands JavaScript dialogs to the
  * agent and passes the rest to the client the app had set (Android 8 and later).
  *
+ * <p>The agent calls this class's package-private methods from Rust, by name: an app that shrinks its code
+ * (R8, ProGuard) keeps them with {@code -keep class dev.pwwv.Pwwv { *; }}.
+ *
  * <p>For tests, {@link #serve} attaches to the agent's loopback test server instead (Rust feature
  * {@code automation}); its endpoint ({@code PLAYWRIGHT_WEBVIEW_ENDPOINT=ws://127.0.0.1:PORT/TOKEN}) is
  * written to logcat with tag {@code pwwv}; reach it from the host with {@code adb forward tcp:PORT tcp:PORT}.
@@ -91,6 +94,9 @@ public final class Pwwv {
     /** Sets what {@code context.newPage()} creates. */
     public static void setPageFactory(PageFactory f) {
         factory = f;
+        // The agent calls back into this class from its own threads: it needs the class before the first
+        // attach, as context.newPage() can come first.
+        nativeInit();
     }
 
     /** The WebView is about to be destroyed: its page closes. Call on the main thread. */
@@ -267,6 +273,7 @@ public final class Pwwv {
         }
     }
 
+    private static native void nativeInit();
     private static native void nativeAttach(String tag, int width, int height, int port);
     private static native void nativeDetach(String tag);
     private static native void nativeDialog(String tag, String kind, String message, String defaultValue);
