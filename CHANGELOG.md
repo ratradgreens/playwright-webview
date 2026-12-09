@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 - WebKitGTK: `type`, `press` and `pressSequentially` could return before the last keys reached the page
   (WebKit queues key events), so a following `inputValue` missed characters and they landed in the next
   focused field. The agent now waits until the document has seen every keyup.
+- WebKitGTK: a webview attached after its first blank document loaded (Tauri's `with_webview`) made
+  `context.newPage()` wait 5 s and started without the page scripts; that blank document is now loaded again.
 
 ### Changed
 - `context.request` no longer bundles rustls on desktop: it uses GIO's TLS on Linux (glib-networking, the

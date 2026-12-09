@@ -128,6 +128,14 @@ pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
         )
     };
     collect_script_results(webview);
+    // A webview attached after its first blank document loaded (an app that adds it once created, such as
+    // Tauri's `with_webview`) has none of the document-start scripts above in that document, and newPage
+    // would wait for a load that already happened. Load the blank document again once the handlers below
+    // are connected, so the page starts with its scripts. A real page is never reloaded.
+    if !loading && webview.uri().is_none_or(|u| u.is_empty() || u == "about:blank") {
+        let wv = webview.clone();
+        glib::idle_add_local_once(move || wv.load_uri("about:blank"));
+    }
     let wv = webview.clone();
     core.add_page(ui, "webkit", version, initial, move |shared| {
         let b = Rc::new(WebKit {
