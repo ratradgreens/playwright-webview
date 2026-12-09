@@ -6,7 +6,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { launchApp } from './app';
+import { android, launchApp } from './app';
 
 let browser: Browser;
 let app: ChildProcess;
@@ -178,6 +178,7 @@ test('page.route fulfills and aborts fetch and XHR, unroute restores', async () 
 });
 
 test('cookies and context.request share the webview cookie store', async () => {
+  test.skip(!android && (process.platform === 'win32' || process.platform === 'darwin'), 'planned on WebView2 and WKWebView (docs/platform-support.md)');
   const server = http.createServer((req, res) => {
     if (req.url === '/set') {
       res.writeHead(200, { 'set-cookie': 'fromServer=1; Path=/', 'content-type': 'text/plain' });

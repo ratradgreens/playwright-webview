@@ -592,9 +592,15 @@ fn with_tls(b: ureq::AgentBuilder, _left: Option<Duration>) -> ureq::AgentBuilde
 }
 
 /// GIO's TLS on Linux, with the request's time left (see tls_gio.rs).
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "webkitgtk"))]
 fn with_tls(b: ureq::AgentBuilder, left: Option<Duration>) -> ureq::AgentBuilder {
     b.tls_connector(super::tls_gio::GioTls::new(left))
+}
+
+/// Linux without a webview backend has no pages to make requests for: plain HTTP only.
+#[cfg(all(target_os = "linux", not(feature = "webkitgtk")))]
+fn with_tls(b: ureq::AgentBuilder, _left: Option<Duration>) -> ureq::AgentBuilder {
+    b
 }
 
 /// ureq's own rustls elsewhere (Android).
