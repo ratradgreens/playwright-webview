@@ -24,15 +24,17 @@ if (tag !== `v${version}`) throw new Error(`${pw} is at ${tag}, expected v${vers
 
 const clientSrc = path.join(pw, 'packages/playwright-client/src');
 copyFileSync(path.join(root, 'packages/node/client-src/entry.ts'), path.join(clientSrc, 'pwwv-entry.ts'));
+copyFileSync(path.join(root, 'packages/node/client-src/bufferShim.ts'), path.join(clientSrc, 'pwwv-bufferShim.ts'));
 const stub = (n) => path.join(clientSrc, 'nodeStubs', `${n}.ts`);
 const esbuild = await import(path.join(root, 'node_modules/esbuild/lib/main.js'));
-// The client tree imports one npm package (debug). Install the version Playwright pins next to the
-// checkout instead of a full `npm ci` there.
+// The client tree imports one npm package (debug); the Buffer shim imports `buffer`. Install the
+// version Playwright pins (debug) and a pinned buffer next to the checkout instead of `npm ci` there.
 const debugVersion = JSON.parse(readFileSync(path.join(pw, 'package.json'), 'utf8')).devDependencies.debug;
 const deps = path.join(pw, '.pwwv-deps');
-if (!existsSync(path.join(deps, 'node_modules/debug'))) {
+const bufferVersion = '6.0.3';
+if (!existsSync(path.join(deps, 'node_modules/buffer'))) {
   mkdirSync(deps, { recursive: true });
-  execFileSync('npm', ['install', '--prefix', deps, '--no-save', '--no-package-lock', '--ignore-scripts', `debug@${debugVersion}`], { stdio: 'inherit' });
+  execFileSync('npm', ['install', '--prefix', deps, '--no-save', '--no-package-lock', '--ignore-scripts', `debug@${debugVersion}`, `buffer@${bufferVersion}`], { stdio: 'inherit' });
 }
 const outfile = path.join(root, 'packages/node/client/index.mjs');
 const r = await esbuild.build({
@@ -46,7 +48,7 @@ const r = await esbuild.build({
     fs: stub('fs'), path: stub('path'), stream: stub('stream'), util: stub('util'), inspector: stub('inspector'),
     async_hooks: stub('async_hooks'), events: stub('events'), crypto: stub('crypto'), 'colors/safe': stub('colors'),
   },
-  inject: [stub('processShim')],
+  inject: [stub('processShim'), path.join(clientSrc, 'pwwv-bufferShim.ts')],
   nodePaths: [path.join(deps, 'node_modules')],
   legalComments: 'none',
   minify: true,

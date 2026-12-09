@@ -32,8 +32,11 @@ suite passes on it, in a test VM or on Apple hardware. Until then it is "Planned
 | File inputs with a directory | Not yet | Planned | Planned | Planned | Planned |
 | `setViewportSize` | Works | Works | Planned | Planned | Planned |
 | Frames other than the main frame | Not yet | Planned | Planned | Planned | Planned |
-| `newContext`, `newPage` | Not supported | Not supported | Not supported | Not supported | Not supported |
-| Network interception (`route`), HAR | Not supported | Planned | Not supported | Planned | Not supported |
+| `context.newPage` (the app creates the webview, see below) | Works | Planned | Planned | Planned | Planned |
+| `newContext` | Not supported | Not supported | Not supported | Not supported | Not supported |
+| `exposeFunction`, `exposeBinding` (page and context) | Works | Planned | Planned | Planned | Planned |
+| Network interception (`route`, `unroute`) of `fetch` and `XMLHttpRequest` | Works | Planned | Planned | Planned | Planned |
+| `route` of navigations, images, scripts and other subresources; HAR | Not supported | Planned | Not supported | Planned | Not supported |
 | Tracing, video | Not yet | Not yet | Not yet | Not yet | Not yet |
 
 "Not yet" means the webview could support it and it is on the list for a later release.
@@ -42,13 +45,15 @@ How some rows work on WebKitGTK:
 
 - Drag: when the source is draggable (`draggable="true"`, a link or an image), the agent sends the HTML5 drag events (`dragstart`, `dragenter`, `dragover`, `drop`, `dragend`) from the page script, because WebKitGTK hands such drags to GTK, which synthesized input cannot finish. Other elements are dragged with mouse events.
 - File inputs: files from the test machine are streamed to the app first, so `setInputFiles(path)` works when the client runs elsewhere.
+- `route`: the agent wraps `fetch` and `XMLHttpRequest` in every document of the page before page scripts run, and asks the client about each matching request. `fulfill`, `abort`, `continue` (with a new url, method, headers or body) and `fallback` work. Requests the page makes in other ways (navigations, `<img>`, `<script>`, CSS) are not seen, because WebKitGTK has no API to pause them.
+- `context.newPage`: the app owns its windows, so it registers a handler with `Agent::on_new_page` that creates a webview and adds it with `Agent::add_page`. Without a handler `newPage` fails with an error that says so.
 
 ## Why some features are not supported
 
 | Feature | Reason |
 | --- | --- |
-| `newContext`, `newPage` | The app owns its one webview; the agent does not create windows. |
-| Network interception on WebKitGTK and WKWebView | These webviews have no API to pause and change requests. WebView2 and Android have one. |
+| `newContext` | All pages share the app's one browser profile (cookies, storage); a webview cannot be given a separate one from outside. |
+| Interception of navigations and subresources on WebKitGTK and WKWebView | These webviews have no API to pause and change requests; only the page's own `fetch` and `XMLHttpRequest` can be wrapped. WebView2 and Android have one. |
 
 On platforms without a backend, `attach()` returns `Error::Unsupported`.
 

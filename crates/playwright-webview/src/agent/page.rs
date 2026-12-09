@@ -1157,6 +1157,7 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
         }
         "addInitScript" => add_init_script(shared, conn, msg),
         "exposeBinding" => super::context::expose_binding(&c.shared.core, conn, msg, Some(c.shared)),
+        "setNetworkInterceptionPatterns" => super::context::set_page_patterns(c.shared, msg),
         "bringToFront" => {
             c.shared.ui.run(|b| b.bring_to_front());
             ok()

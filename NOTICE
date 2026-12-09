@@ -13,7 +13,10 @@ Adapted parts:
   Playwright's utility script.
 - packages/node/client/index.mjs: a build of Playwright's own client (packages/playwright-core/src/client,
   packages/isomorphic, packages/utils, packages/protocol and the browser stubs of packages/playwright-client)
-  at v1.65.1, unmodified, bundled by scripts/build-client.mjs.
+  at v1.65.1, unmodified, bundled by scripts/build-client.mjs. The bundle also includes these npm
+  packages under the MIT license: debug and ms (Copyright (c) TJ Holowaychuk, Josh Junon, Vercel),
+  buffer (Copyright (c) Feross Aboukhadijeh and contributors), base64-js (Copyright (c) Jameson Little),
+  and under BSD-3-Clause: ieee754 (Copyright (c) Feross Aboukhadijeh).
 
 Each adapted file keeps the Microsoft copyright line and states that it was modified by
 playwright-webview contributors.

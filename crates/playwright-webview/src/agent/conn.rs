@@ -227,9 +227,6 @@ fn handle_connection(stream: TcpStream, core: Arc<Core>) -> std::io::Result<()> 
     loop {
         match frames.read(&mut reader) {
             Ok(ws::Message::Text(b)) | Ok(ws::Message::Binary(b)) => {
-                if debug() {
-                    eprintln!("[pwwv] < {}", String::from_utf8_lossy(&b[..b.len().min(300)]));
-                }
                 dispatch(&core, &handle, b)
             }
             Ok(ws::Message::Ping(p)) => {
@@ -273,6 +270,9 @@ pub fn version_mismatch(user_agent: &str) -> Option<String> {
 
 /// Handles one message from the client. Commands that touch a webview run on their own thread.
 pub fn dispatch(core: &Arc<Core>, conn: &ConnHandle, raw: Vec<u8>) {
+    if debug() {
+        eprintln!("[pwwv] < {}", String::from_utf8_lossy(&raw[..raw.len().min(300)]));
+    }
     let received = Instant::now();
     let msg: Incoming = match serde_json::from_slice(&raw) {
         Ok(m) => m,
@@ -341,7 +341,7 @@ mod tests {
     #[cfg(feature = "automation")]
     #[test]
     fn version_check() {
-        let ok = format!("Playwright/{PLAYWRIGHT_MAJOR_MINOR}.3 (x64; ubuntu 24.04) node/22.0");
+        let ok = format!("Playwright/{}.3 (x64; ubuntu 24.04) node/22.0", playwright_webview_protocol::PLAYWRIGHT_MAJOR_MINOR);
         assert!(version_mismatch(&ok).is_none());
         let bad = version_mismatch("Playwright/1.40.0 (x64) node/20").unwrap();
         assert!(bad.contains("client version: v1.40"), "{bad}");

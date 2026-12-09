@@ -158,5 +158,19 @@ test('setViewportSize changes the layout viewport', async () => {
 test('unsupported features fail with a clear error', async () => {
   await expect(browser.newContext()).rejects.toThrow(/not supported|webview/i);
   await expect(page.context().newPage()).rejects.toThrow(/not supported|webview/i);
-  await expect(page.route('**/*', (r) => r.continue())).rejects.toThrow(/not supported|webview/i);
+});
+
+test('page.route fulfills and aborts fetch and XHR, unroute restores', async () => {
+  await page.route('**/pwwv-route/ok*', (r) => r.fulfill({ status: 202, json: { routed: r.request().url() } }));
+  await page.route('**/pwwv-route/blocked', (r) => r.abort());
+  const got = await page.evaluate(async () => {
+    const f = await fetch('https://pwwv.invalid/pwwv-route/ok?a=1');
+    const x = await new Promise<string>((res) => { const q = new XMLHttpRequest(); q.open('GET', 'https://pwwv.invalid/pwwv-route/ok'); q.onload = () => res(q.status + ' ' + q.responseText); q.send(); });
+    const blocked = await fetch('https://pwwv.invalid/pwwv-route/blocked').then(() => 'loaded', (e) => e.name);
+    return { status: f.status, body: await f.json(), x, blocked };
+  });
+  expect(got).toEqual({ status: 202, body: { routed: 'https://pwwv.invalid/pwwv-route/ok?a=1' }, x: '202 {"routed":"https://pwwv.invalid/pwwv-route/ok"}', blocked: 'TypeError' });
+  await page.unrouteAll();
+  const after = await page.evaluate(() => fetch('https://pwwv.invalid/pwwv-route/ok').then(() => 'loaded', (e) => e.name));
+  expect(after).toBe('TypeError'); // .invalid never resolves: the request went to the network
 });

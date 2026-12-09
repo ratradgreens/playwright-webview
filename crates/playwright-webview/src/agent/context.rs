@@ -16,11 +16,22 @@ pub struct ContextState {
     scripts: Vec<(u64, String)>,
     /// Binding calls waiting for the client: binding-call guid -> (page id, call id in the page).
     binding_calls: HashMap<String, (u64, u64)>,
+    /// Interception patterns set on the context, and on single pages.
+    context_patterns: Vec<Value>,
+    page_patterns: HashMap<u64, Vec<Value>>,
+    /// Route script installed in each page (page id -> init script id).
+    route_scripts: HashMap<u64, u64>,
+    /// Routes waiting for the client: route guid -> (page id, request id in the page, request guid).
+    routes: HashMap<String, (u64, u64, String)>,
 }
 
 impl ContextState {
     pub fn page_scripts(&self) -> Vec<(u64, String)> {
         self.scripts.clone()
+    }
+
+    pub fn context_patterns_empty(&self) -> bool {
+        self.context_patterns.is_empty()
     }
 
     pub fn remove_script(&mut self, id: u64) {
@@ -36,6 +47,15 @@ pub fn command(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, m: &str) -> 
             Ok(add_context_script(core, conn, src))
         }
         "exposeBinding" => expose_binding(core, conn, msg, None),
+        "setNetworkInterceptionPatterns" => {
+            let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+            core.context.lock().unwrap().context_patterns = v["patterns"].as_array().cloned().unwrap_or_default();
+            let pages = core.pages.lock().unwrap().clone();
+            for p in pages {
+                apply_routes(&p, true);
+            }
+            Ok("{}".into())
+        }
         "newPage" => new_page(core, msg),
         "createTempFiles" => page::create_temp_files(core, conn, msg),
         "close" => Ok("{}".into()),
@@ -180,12 +200,136 @@ pub fn binding_call(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, m: &str
     Ok("{}".into())
 }
 
-pub fn route_command(_core: &Arc<Core>, _conn: &ConnHandle, _msg: &Incoming, m: &str) -> Reply {
-    Err(ProtoError::unsupported("Route", m))
+/// `Page.setNetworkInterceptionPatterns`.
+pub fn set_page_patterns(p: &Arc<Shared>, msg: &Incoming) -> Reply {
+    let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+    p.core.context.lock().unwrap().page_patterns.insert(p.id, v["patterns"].as_array().cloned().unwrap_or_default());
+    apply_routes(p, true);
+    Ok("{}".into())
+}
+
+/// Installs (or replaces) the route script of a page for its current patterns, and updates the
+/// loaded document (not from the UI thread). Called when patterns change and when a page is added.
+pub fn apply_routes(p: &Arc<Shared>, update_document: bool) {
+    let (patterns, old) = {
+        let mut ctx = p.core.context.lock().unwrap();
+        let mut all = ctx.context_patterns.clone();
+        all.extend(ctx.page_patterns.get(&p.id).cloned().unwrap_or_default());
+        let old = ctx.route_scripts.remove(&p.id);
+        (all, old)
+    };
+    if patterns.is_empty() && old.is_none() {
+        return;
+    }
+    let script = format!("{ROUTE_SHIM}\nglobalThis[Symbol.for('pwwv.route')].set({});", Value::Array(patterns));
+    let id = p.core.next_id.fetch_add(1, Ordering::Relaxed);
+    p.core.context.lock().unwrap().route_scripts.insert(p.id, id);
+    let src = script.clone();
+    p.ui.run(move |b| {
+        if let Some(old) = old {
+            b.remove_init_script(old);
+        }
+        b.add_init_script(id, &src);
+    });
+    if update_document {
+        let body = format!("{script}\nreturn null;");
+        let _ = p.ui.call(Some(Instant::now() + Duration::from_secs(5)), move |b, reply| b.eval_main(body, reply));
+    }
+}
+
+/// Main-world interception of `fetch` and `XMLHttpRequest` for page routes, used where the webview has
+/// no request-interception API (WebKitGTK). A matching request is posted as `{e:"route"}` and waits for
+/// `done(id, decision)`: `{a:"continue", url?, method?, headers?, postData?}`, `{a:"fulfill", status,
+/// headers, body, b64}` or `{a:"abort"}`. Navigations, subresources and service workers are not seen.
+const ROUTE_SHIM: &str = r#"(()=>{const G=globalThis,K=Symbol.for('pwwv.post'),R=Symbol.for('pwwv.route');if(G[R])return;
+const st={seq:0,cbs:new Map(),res:[]};Object.defineProperty(G,R,{value:st});
+const esc=new Set(['$','^','+','.','*','(',')','|','\\','?','{','}','[',']']);
+const glob=g=>{const t=['^'];let ing=false;for(let i=0;i<g.length;++i){const c=g[i];if(c==='\\'&&i+1<g.length){const ch=g[++i];t.push(esc.has(ch)?'\\'+ch:ch);continue}
+if(c==='*'){const before=g[i-1];let n=1;while(g[i+1]==='*'){n++;i++}if(n>1){const after=g[i+1];if(after==='/'){t.push(before==='/'?'((.+/)|)':'(.*/)');++i}else t.push('(.*)')}else t.push('([^/]*)');continue}
+if(c==='{'){ing=true;t.push('(')}else if(c==='}'){ing=false;t.push(')')}else if(c===','){t.push(ing?'|':'\\,')}else t.push(esc.has(c)?'\\'+c:c)}t.push('$');return t.join('')};
+st.set=ps=>{st.res=(ps||[]).map(p=>{try{return p.glob!=null?new RegExp(glob(p.glob)):p.regexSource!=null?new RegExp(p.regexSource,(p.regexFlags||'').replace('g','')):/.*/}catch(e){return /.*/}})};
+const match=u=>st.res.some(r=>r.test(u));
+st.done=(id,d)=>{const c=st.cbs.get(id);if(c){st.cbs.delete(id);c(d)}};
+const ask=(r)=>new Promise(res=>{const post=G[K];if(!post)return res({a:'continue'});const id=++st.seq;st.cbs.set(id,res);post(Object.assign({e:'route',id},r))});
+const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+const text=d=>d.b64?new TextDecoder().decode(bytes(d.body||'')):(d.body||'');
+const of=G.fetch;
+if(of)G.fetch=function(input,init){let req;try{req=new Request(input,init)}catch(e){return of.apply(this,arguments)}
+if(!st.res.length||!match(req.url))return of.apply(this,arguments);
+return(async()=>{const m=req.method;const body=m==='GET'||m==='HEAD'?null:await req.clone().text();
+const d=await ask({url:req.url,method:m,headers:[...req.headers].map(([name,value])=>({name,value})),postData:body,type:'fetch'});
+if(d.a==='abort')throw new TypeError('Failed to fetch');
+if(d.a==='fulfill')return new Response(d.b64?bytes(d.body||''):(d.body||''),{status:d.status||200,headers:(d.headers||[]).map(h=>[h.name,h.value])});
+const h=d.headers?new Headers(d.headers.map(x=>[x.name,x.value])):req.headers;
+return of.call(G,d.url||req.url,{method:d.method||m,headers:h,body:d.postData!=null?d.postData:body,credentials:req.credentials,mode:req.mode,cache:req.cache,redirect:req.redirect,referrer:req.referrer,signal:init&&init.signal})})()};
+const X=G.XMLHttpRequest;if(X){const P=X.prototype,oOpen=P.open,oSend=P.send,oSet=P.setRequestHeader;
+P.open=function(m,u,a){let url=u;try{url=new URL(u,location.href).href}catch(e){}this.__pwwv={m:String(m).toUpperCase(),u:url,h:[],a:arguments.length<3||!!a};return oOpen.apply(this,arguments)};
+P.setRequestHeader=function(n,v){if(this.__pwwv)this.__pwwv.h.push({name:n,value:String(v)});return oSet.apply(this,arguments)};
+P.send=function(body){const p=this.__pwwv;if(!p||!p.a||!st.res.length||!match(p.u))return oSend.apply(this,arguments);const x=this;
+ask({url:p.u,method:p.m,headers:p.h,postData:body==null?null:typeof body==='string'?body:String(body),type:'xhr'}).then(d=>{
+if(d.a==='continue'||!d.a){if(d.url||d.method||d.headers){oOpen.call(x,d.method||p.m,d.url||p.u,true);for(const h of(d.headers||p.h))oSet.call(x,h.name,h.value)}oSend.call(x,d.postData!=null?d.postData:body);return}
+const def=(k,v)=>Object.defineProperty(x,k,{configurable:true,get:()=>v});
+const fire=t=>x.dispatchEvent(new ProgressEvent(t));
+if(d.a==='abort'){def('readyState',4);def('status',0);fire('readystatechange');fire('error');fire('loadend');return}
+const t=text(d);const hs=(d.headers||[]);const get=n=>{const f=hs.filter(h=>h.name.toLowerCase()===String(n).toLowerCase());return f.length?f.map(h=>h.value).join(', '):null};
+let resp=t;if(x.responseType==='json'){try{resp=JSON.parse(t)}catch(e){resp=null}}else if(x.responseType==='arraybuffer'){resp=(d.b64?bytes(d.body||''):new TextEncoder().encode(t)).buffer}else if(x.responseType==='blob'){resp=new Blob([t],{type:get('content-type')||''})}
+def('readyState',4);def('status',d.status||200);def('statusText','');def('responseURL',p.u);def('responseText',t);def('response',resp);
+x.getResponseHeader=get;x.getAllResponseHeaders=()=>hs.map(h=>h.name.toLowerCase()+': '+h.value).join('\r\n')+(hs.length?'\r\n':'');
+fire('readystatechange');fire('load');fire('loadend')})}}})();"#;
+
+pub fn route_command(core: &Arc<Core>, conn: &ConnHandle, msg: &Incoming, m: &str) -> Reply {
+    let Some((page_id, call_id, request)) = core.context.lock().unwrap().routes.remove(&msg.guid) else {
+        return Err(ProtoError::new("Route is already handled!"));
+    };
+    let v: Value = serde_json::from_str(msg.params()).unwrap_or(Value::Null);
+    let decode = |b: &Value| -> Option<String> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b.as_str()?).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let decision = match m {
+        "continue" | "fallback" => {
+            let mut d = json!({ "a": "continue" });
+            for k in ["url", "method", "headers"] {
+                if !v[k].is_null() {
+                    d[k] = v[k].clone();
+                }
+            }
+            if let Some(body) = decode(&v["postData"]) {
+                d["postData"] = json!(body);
+            }
+            d
+        }
+        "fulfill" => {
+            if v["fetchResponseUid"].is_string() {
+                return Err(ProtoError::unsupported("Route", "fulfill with an API response"));
+            }
+            json!({
+                "a": "fulfill",
+                "status": v["status"].as_i64().unwrap_or(200),
+                "headers": v["headers"].clone(),
+                "body": v["body"].as_str().unwrap_or(""),
+                "b64": v["isBase64"].as_bool().unwrap_or(false),
+            })
+        }
+        "abort" => json!({ "a": "abort" }),
+        "redirectNavigationRequest" => return Err(ProtoError::unsupported("Route", m)),
+        _ => return Err(ProtoError::unsupported("Route", m)),
+    };
+    if let Some(p) = core.page(page_id) {
+        let f = format!("()=>{{const s=globalThis[Symbol.for('pwwv.route')];if(s)s.done({call_id},{decision})}}");
+        let _ = page::eval_internal(&p, conn, &f, json!({ "v": "undefined" }), 10_000.0);
+    }
+    conn.send(model::dispose(&request).into_bytes());
+    Ok("{}".into())
 }
 
 pub fn request_command(_core: &Arc<Core>, _conn: &ConnHandle, _msg: &Incoming, m: &str) -> Reply {
-    Err(ProtoError::unsupported("Request", m))
+    match m {
+        // Responses of routed requests are not reported; the client treats a missing one as "none".
+        "response" => Ok("{}".into()),
+        _ => Err(ProtoError::unsupported("Request", m)),
+    }
 }
 
 pub fn api_request(_core: &Arc<Core>, _conn: &ConnHandle, _msg: &Incoming, m: &str) -> Reply {
@@ -214,6 +358,31 @@ pub fn page_event(p: &Shared, json: &str) -> Option<Vec<String>> {
             Some(vec![
                 model::create(&p.page_guid, "BindingCall", &guid, &init.to_string()),
                 model::event(&p.page_guid, "bindingCall", &format!(r#"{{"binding":{{"guid":"{guid}"}}}}"#)),
+            ])
+        }
+        "route" => {
+            use base64::Engine;
+            let core = &p.core;
+            let n = core.next_id.fetch_add(1, Ordering::Relaxed);
+            let request = format!("request@{}:{n}", p.id);
+            let route = format!("route@{}:{n}", p.id);
+            let call_id = v["id"].as_u64()?;
+            core.context.lock().unwrap().routes.insert(route.clone(), (p.id, call_id, request.clone()));
+            let mut init = json!({
+                "frame": { "guid": p.frame_guid },
+                "url": v["url"],
+                "resourceType": v["type"].as_str().unwrap_or("fetch"),
+                "method": v["method"].as_str().unwrap_or("GET"),
+                "headers": v["headers"].as_array().cloned().unwrap_or_default(),
+                "isNavigationRequest": false,
+            });
+            if let Some(body) = v["postData"].as_str() {
+                init["postData"] = json!(base64::engine::general_purpose::STANDARD.encode(body));
+            }
+            Some(vec![
+                model::create(model::CONTEXT, "Request", &request, &init.to_string()),
+                model::create(&request, "Route", &route, &format!(r#"{{"request":{{"guid":"{request}"}}}}"#)),
+                model::event(&p.page_guid, "route", &format!(r#"{{"route":{{"guid":"{route}"}}}}"#)),
             ])
         }
         _ => model::page_value_to_protocol(&p.page_guid, &v, &p.core.next_id),

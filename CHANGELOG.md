@@ -5,9 +5,19 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 ## Unreleased
 
 ### Added
+- Embedded mode (`Agent`, feature `embedded`): the app runs `playwright-webview/client` in one of its own
+  webviews and relays protocol messages over its own IPC (`Agent::connect`). Nothing listens on a socket,
+  so it is allowed in release builds. Several pages per agent (`Agent::add_page`), `context.newPage`
+  through an app handler (`Agent::on_new_page`), `page.close`, context `addInitScript`, `exposeFunction`
+  and `exposeBinding` on pages and the context, `bringToFront`.
+- `route` and `unroute` on pages and the context for `fetch` and `XMLHttpRequest` on WebKitGTK:
+  `fulfill`, `abort`, `continue` with changes, `fallback`.
+- `examples/embedded`: a tao/wry app that drives its own webviews with scenarios in
+  `examples/embedded/scenarios`.
 - `playwright-webview/client`: Playwright's own client, built for browsers and webviews, with
   `connectTransport(transport)` for any message channel (Tauri IPC, postMessage, WebSocket). An app can run
-  Playwright automation inside itself, without Node. The npm tarball budget rises to 200 KB for it.
+  Playwright automation inside itself, without Node. The npm tarball budget rises to 200 KB for it. It
+  includes a `Buffer` polyfill (the `buffer` package), which Playwright's client needs for binary fields.
 - Playwright 1.65.1 protocol server on `127.0.0.1` with a token, gated by `PLAYWRIGHT_WEBVIEW=1`.
 - WebKitGTK backend (Linux) and `wry::WebView` support.
 - In-page script with selector engines, actionability checks and web-first assertions.

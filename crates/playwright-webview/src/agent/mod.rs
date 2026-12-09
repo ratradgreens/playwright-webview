@@ -27,7 +27,7 @@ use ui::{BackendEvent, Ui};
 /// The in-page script, built from `injected/` and embedded at compile time.
 pub const INJECTED: &str = include_str!("../../assets/injected.min.js");
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PageState {
     pub url: String,
     pub dcl: bool,
@@ -147,6 +147,10 @@ impl Core {
                 }
             });
         }
+        if !self.context.lock().unwrap().context_patterns_empty() {
+            // On the UI thread: the init script only; there is no document to update yet.
+            context::apply_routes(&shared, false);
+        }
         let mut pages = self.pages.lock().unwrap();
         pages.push(shared.clone());
         if let Some(c) = self.ready_conn() {
@@ -168,23 +172,6 @@ impl Core {
     }
 }
 
-impl Default for PageState {
-    fn default() -> Self {
-        PageState {
-            url: String::new(),
-            dcl: false,
-            load: false,
-            nav_seq: 0,
-            main_ready: 0,
-            last_nav_error: None,
-            closed: false,
-            crashed: false,
-            viewport: (0, 0),
-            dialogs: VecDeque::new(),
-            announced: false,
-        }
-    }
-}
 
 fn default_engine() -> &'static str {
     if cfg!(any(target_os = "windows", target_os = "android")) { "chromium" } else { "webkit" }

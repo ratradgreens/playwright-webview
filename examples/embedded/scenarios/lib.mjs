@@ -3,6 +3,8 @@ import { connectTransport } from 'app://localhost/client.mjs';
 
 export const log = (...a) => window.ipc.postMessage('!log ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
 
+window.addEventListener('unhandledrejection', (e) => log('controller unhandled rejection: ' + (e.reason && (e.reason.message + '\n' + e.reason.stack) || e.reason)));
+
 export async function connect() {
   const transport = { send: (m) => window.ipc.postMessage(m) };
   window.__pwwvRecv = (m) => transport.onmessage?.(m);
@@ -17,7 +19,7 @@ export async function check(name, fn) {
     log(`ok   ${name} (${Math.round(performance.now() - t0)} ms)`);
   } catch (e) {
     failed++;
-    log(`FAIL ${name}: ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}`);
+    log(`FAIL ${name}: ${e && e.message} | ${e && e.stack ? e.stack.split('\n').slice(0, 2).join(' | ') : ''}`);
   }
 }
 
