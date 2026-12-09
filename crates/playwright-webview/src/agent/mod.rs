@@ -15,6 +15,8 @@ mod keys;
 pub(crate) mod model;
 pub(crate) mod network;
 mod page;
+#[cfg(target_os = "linux")]
+mod tls_gio;
 pub mod ui;
 #[cfg(feature = "automation")]
 mod ws;

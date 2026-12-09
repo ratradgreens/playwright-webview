@@ -1,6 +1,7 @@
 //! WebKitGTK backend (Linux): webkit2gtk 4.1 API through the webkit2gtk crate, input through
 //! synthesized GDK events, screenshots through webkit_web_view_get_snapshot.
 
+use super::frames::{self, Frames, ROUTE};
 use crate::Error;
 use crate::agent::ui::{self, Backend, BackendEvent, InputEvent, KeyDef, MouseButton, NetCookie, Reply, modifiers};
 use crate::agent::{Core, INJECTED, PageState, Shared};
@@ -11,7 +12,6 @@ use javascriptcore::ValueExt;
 use playwright_webview_bridge::Bridge;
 use playwright_webview_bridge::{BridgeError, BridgeOptions, World};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use webkit2gtk::{CookieManagerExt, UserContentManagerExt, WebViewExt, WebsiteDataManagerExt};
@@ -33,14 +33,11 @@ struct WebKit {
     /// Replies of in-flight page calls. A new main-frame document fails them at once; WebKit itself
     /// reports such calls only seconds later.
     pending: RefCell<Vec<Slot>>,
-    /// Child-frame calls waiting for their result message: call id -> (frame key, reply).
-    frame_pending: FramePending,
-    frame_seq: Cell<u64>,
+    /// Child-frame calls waiting for their result message.
+    frames: Frames,
 }
 
 type Slot = Rc<RefCell<Option<Reply<String>>>>;
-/// Child-frame call id -> (frame key, reply).
-type FramePending = Rc<RefCell<HashMap<u64, (String, Reply<String>)>>>;
 
 impl WebKit {
     fn track(&self, reply: Reply<String>) -> Slot {
@@ -58,107 +55,15 @@ impl WebKit {
                 reply(Err(bridge_err(BridgeError::Navigated)));
             }
         }
-        self.fail_frames(|_| true);
-    }
-
-    /// Fails child-frame calls whose frame key matches (their document is gone).
-    fn fail_frames(&self, gone: impl Fn(&str) -> bool) {
-        let ids: Vec<u64> = self.frame_pending.borrow().iter().filter(|(_, (k, _))| gone(k)).map(|(id, _)| *id).collect();
-        for id in ids {
-            let entry = self.frame_pending.borrow_mut().remove(&id);
-            if let Some((_, reply)) = entry {
-                reply(Err(bridge_err(BridgeError::Navigated)));
-            }
-        }
+        self.frames.fail(|_| true);
     }
 
     /// Sends an operation to the frame agent of frame `to` through the top frame. The result arrives as
     /// a `pwwvframe` message (see `connect`).
-    fn frame_op(&self, to: &str, mut op: serde_json::Value, reply: Reply<String>) {
-        let cid = self.frame_seq.get() + 1;
-        self.frame_seq.set(cid);
-        op["t"] = "call".into();
-        op["to"] = to.into();
-        op["cid"] = cid.into();
-        self.frame_pending.borrow_mut().insert(cid, (to.to_string(), reply));
-        let pending = self.frame_pending.clone();
-        self.bridge.run_async_with_args(
-            World::Isolated,
-            "const f=globalThis.__pwwvFrame;if(!f||!f.route)return 'none';f.route(JSON.parse(m));return 'ok';",
-            &[("m", &op.to_string())],
-            move |r| {
-                let err = match r {
-                    Ok(s) if s == "ok" => return,
-                    Ok(_) => "the frame agent is not installed in this document".to_string(),
-                    Err(e) => bridge_err(e),
-                };
-                let entry = pending.borrow_mut().remove(&cid);
-                if let Some((_, reply)) = entry {
-                    reply(Err(err));
-                }
-            },
-        );
+    fn frame_op(&self, to: &str, op: serde_json::Value, reply: Reply<String>) {
+        let (m, sent) = self.frames.start(to, op, reply);
+        self.bridge.run_async_with_args(World::Isolated, ROUTE, &[("m", &m)], move |r| sent(r.map_err(bridge_err)));
     }
-
-    fn on_frame_message(&self, text: &str) {
-        if crate::agent::conn::debug() {
-            eprintln!("[pwwv] frame message {}", &text[..text.len().min(300)]);
-        }
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return };
-        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-        match v["t"].as_str() {
-            Some("result") => {
-                let Some(cid) = v["cid"].as_u64() else { return };
-                let entry = self.frame_pending.borrow_mut().remove(&cid);
-                let Some((_, reply)) = entry else { return };
-                if v["gone"].as_u64().is_some() {
-                    reply(Err(bridge_err(BridgeError::Navigated)));
-                } else if let Some(e) = v["err"].as_str() {
-                    reply(Err(e.to_string()));
-                } else {
-                    reply(Ok(s("ok")));
-                }
-            }
-            Some("frame") => {
-                let key = s("key");
-                if key.is_empty() {
-                    return;
-                }
-                if v["state"] == "attached" {
-                    // A new document in this frame: calls into it or its children cannot finish.
-                    let prefix = format!("{key}.");
-                    self.fail_frames(|k| k == key || k.starts_with(&prefix));
-                }
-                self.shared.on_backend_event(BackendEvent::Frame {
-                    key,
-                    parent: s("parent"),
-                    url: s("url"),
-                    name: s("name"),
-                    state: s("state"),
-                });
-            }
-            Some("detached") => {
-                let key = s("key");
-                let prefix = format!("{key}.");
-                self.fail_frames(|k| k == key || k.starts_with(&prefix));
-                self.shared.on_backend_event(BackendEvent::FrameDetached { key });
-            }
-            _ => {}
-        }
-    }
-}
-
-/// A random token for the frame agent's messages (std's hasher keys come from the OS).
-fn random_token() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut out = String::new();
-    for i in 0..2u64 {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(i);
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-        out.push_str(&format!("{:016x}", h.finish()));
-    }
-    out
 }
 
 impl crate::Attachable for WebView {
@@ -192,24 +97,17 @@ pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
         &[],
     ));
     // Child frames: the frame agent in the bridge's world of every frame, and its main-world half.
-    let token = serde_json::Value::String(random_token()).to_string();
-    let boot = format!("{}\n{}", playwright_webview_bridge::shim_source("pwwv"), INJECTED);
+    let (frame_agent, frame_main) = frames::scripts(&format!("{}\n{}", playwright_webview_bridge::shim_source("pwwv"), INJECTED));
     ucm.register_script_message_handler_in_world("pwwvframe", "pwwv");
     ucm.add_script(&UserScript::for_world(
-        &FRAME_AGENT.replace("__TOKEN__", &token).replace("__BOOT__", &boot),
+        &frame_agent,
         UserContentInjectedFrames::AllFrames,
         UserScriptInjectionTime::Start,
         "pwwv",
         &[],
         &[],
     ));
-    ucm.add_script(&UserScript::new(
-        &FRAME_MAIN.replace("__TOKEN__", &token),
-        UserContentInjectedFrames::AllFrames,
-        UserScriptInjectionTime::Start,
-        &[],
-        &[],
-    ));
+    ucm.add_script(&UserScript::new(&frame_main, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, &[], &[]));
 
     let ui = ui::Ui::new(|f| glib::MainContext::default().invoke(f));
     let (w, h) = (webview.allocated_width(), webview.allocated_height());
@@ -241,8 +139,7 @@ pub fn attach(core: &Arc<Core>, webview: &WebView) -> Result<u64, Error> {
             focused: Cell::new(false),
             init_scripts: RefCell::new(Vec::new()),
             pending: RefCell::new(Vec::new()),
-            frame_pending: Rc::new(RefCell::new(HashMap::new())),
-            frame_seq: Cell::new(0),
+            frames: Frames::default(),
         });
         connect(&b, &ucm);
         ui::set_backend(b);
@@ -296,7 +193,7 @@ fn connect(b: &Rc<WebKit>, ucm: &webkit2gtk::UserContentManager) {
     let weak = Rc::downgrade(b);
     ucm.connect_script_message_received(Some("pwwvframe"), move |_, msg| {
         let (Some(b), Some(text)) = (weak.upgrade(), msg.js_value().map(|v| v.to_str().to_string())) else { return };
-        b.on_frame_message(&text);
+        b.frames.on_message(&text, &b.shared);
     });
     let s = b.shared.clone();
     ucm.connect_script_message_received(Some("pwwvpage"), move |_, msg| {
@@ -524,9 +421,6 @@ impl Backend for WebKit {
         });
     }
 }
-
-const FRAME_AGENT: &str = include_str!("frames.js");
-const FRAME_MAIN: &str = include_str!("frames_main.js");
 
 const NO_STORE: &str = "this webview has no cookie store (no website data manager)";
 
@@ -860,16 +754,5 @@ impl WebKit {
             gtk_sys::gtk_main_do_event(raw);
             gs::gdk_event_free(raw);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn frame_scripts_have_each_placeholder_once() {
-        // A placeholder in a comment would be replaced too and break the script.
-        assert_eq!(super::FRAME_AGENT.matches("__TOKEN__").count(), 1);
-        assert_eq!(super::FRAME_AGENT.matches("__BOOT__").count(), 1);
-        assert_eq!(super::FRAME_MAIN.matches("__TOKEN__").count(), 1);
     }
 }

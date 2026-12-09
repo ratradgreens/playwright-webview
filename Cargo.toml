@@ -36,7 +36,10 @@ jni = { version = "0.21", default-features = false }
 getrandom = "0.3"
 base64 = { version = "0.22", default-features = false, features = ["std"] }
 # HTTP client for APIRequestContext (context.request). 2.x matches what Tauri apps commonly carry.
-ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# TLS is chosen per target in crates/playwright-webview: the OS's (native-tls) on Windows and macOS, GIO on
+# Linux, rustls on Android.
+ureq = { version = "2.12", default-features = false }
+native-tls = "0.2"
 playwright-webview-protocol = { path = "crates/playwright-webview-protocol", version = "0.1.0" }
 playwright-webview-bridge = { path = "crates/playwright-webview-bridge", version = "0.1.0" }
 # Linux (WebKitGTK). Versions match wry 0.58 so apps do not build two copies.
@@ -44,6 +47,7 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 soup3 = "0.9"
 gtk = "0.19"
 glib = "0.22"
+gio = "0.22"
 gdk-sys = "0.19"
 gtk-sys = "0.19"
 glib-sys = "0.22"

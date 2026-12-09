@@ -5,6 +5,9 @@
 #[allow(dead_code)]
 const PAGE_HOOKS: &str = r#"(()=>{const P=__POST__;if(!P||globalThis.__pwwvHooks)return;globalThis.__pwwvHooks=1;const s=v=>{try{P.postMessage(JSON.stringify(v))}catch(e){}};try{Object.defineProperty(globalThis,Symbol.for('pwwv.post'),{value:s})}catch(e){}document.addEventListener('DOMContentLoaded',()=>s({e:'dcl'}),{once:true});const f=a=>{try{return typeof a==='string'?a:a instanceof Error?String(a):typeof a==='object'&&a!==null?(a instanceof Node?'JSHandle@node':JSON.stringify(a)):String(a)}catch(e){return String(a)}};const C=console;for(const t of['log','debug','info','error','warn','dir','dirxml','table','trace','clear','count','assert','timeEnd'])if(typeof C[t]==='function'){const o=C[t];C[t]=function(...a){if(t!=='assert'||!a[0]){const r=t==='assert'?a.slice(1):a;const st=(new Error().stack||'').split('\n')[1]||'';const m=/(\S+):(\d+):(\d+)/.exec(st)||[];s({e:'console',type:t==='warn'?'warning':t==='dir'||t==='dirxml'?t:t==='timeEnd'?'timeEnd':t,text:r.map(f).join(' '),args:r.map(f),url:m[1]||location.href,line:+(m[2]||0),column:+(m[3]||0)})}return o.apply(this,a)}}addEventListener('error',e=>{const x=e.error;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||e.message,stack:x&&x.stack||'',url:e.filename||location.href,line:e.lineno||0,column:e.colno||0})});addEventListener('unhandledrejection',e=>{const x=e.reason;s({e:'pageerror',name:x&&x.name||'Error',message:x&&x.message||String(x),stack:x&&x.stack||''})})})();"#;
 
+#[cfg(any(all(target_os = "linux", feature = "webkitgtk"), all(target_os = "android", feature = "android")))]
+mod frames;
+
 #[cfg(all(target_os = "linux", feature = "webkitgtk"))]
 pub mod webkitgtk;
 
@@ -20,7 +23,10 @@ pub mod android;
 #[cfg(all(target_os = "macos", feature = "wkwebview"))]
 pub mod wkwebview;
 
+// For the Attachable impls below.
+#[cfg(any(feature = "wry", all(feature = "webview2", target_os = "windows")))]
 use crate::agent::Core;
+#[cfg(any(feature = "wry", all(feature = "webview2", target_os = "windows")))]
 use std::sync::Arc;
 
 #[cfg(all(feature = "wry", target_os = "linux"))]

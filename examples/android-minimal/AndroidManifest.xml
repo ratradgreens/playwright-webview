@@ -2,7 +2,8 @@
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
   <!-- The agent listens on 127.0.0.1, which needs INTERNET. -->
   <uses-permission android:name="android.permission.INTERNET"/>
-  <application android:label="android-minimal" android:debuggable="true">
+  <!-- usesCleartextTraffic: the scenarios' echo server is plain http on the host, through adb reverse. -->
+  <application android:label="android-minimal" android:debuggable="true" android:usesCleartextTraffic="true">
     <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>

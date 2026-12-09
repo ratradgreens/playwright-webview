@@ -185,6 +185,17 @@ impl Agent {
         Ok(Connection { core: self.core.clone(), handle })
     }
 
+    /// Android: makes this the agent that the Java helper adds WebViews to. In Java (or Kotlin), on the main
+    /// thread, `dev.pwwv.Pwwv.attach(webView, listener)` makes a WebView a page of this agent and reports its
+    /// [`PageId`] to the listener; `Pwwv.detach(webView)` before destroying it closes the page. Unless
+    /// [`on_new_page`](Agent::on_new_page) set a handler, `context.newPage()` asks the factory set with
+    /// `Pwwv.setPageFactory`. Pages are driven through the WebView's DevTools socket, which this turns on
+    /// for the whole app (`WebView.setWebContentsDebuggingEnabled`): only the app itself and adb can reach it.
+    #[cfg(all(target_os = "android", feature = "android"))]
+    pub fn attach_android(&self) {
+        backends::android::register(&self.core);
+    }
+
     /// Also serves the protocol on `127.0.0.1` for external clients and returns the `ws://` endpoint
     /// (printed as `PLAYWRIGHT_WEBVIEW_ENDPOINT=...`). For tests and debug builds.
     #[cfg(feature = "automation")]

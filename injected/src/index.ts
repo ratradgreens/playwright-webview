@@ -31,7 +31,14 @@ let nextId = 1;
 const onShare = (e: Event) => void els.set((e as UIEvent).detail, e.composedPath()[0] as Element);
 // document.open() (setContent) erases the window's listeners too, so every command adds it again.
 // The same function reference makes repeated calls no-ops.
-const listen = () => addEventListener('__pwwv_el_iso', onShare, true);
+// Trusted keyup events this document has seen. Some webviews (WebKitGTK) queue key events in the app
+// process while later scripts go straight to the page, so the agent counts keys in to know they landed.
+let keyups = 0;
+const onKeyUp = (e: Event) => void (e.isTrusted && keyups++);
+const listen = () => {
+  addEventListener('__pwwv_el_iso', onShare, true);
+  addEventListener('keyup', onKeyUp, true);
+};
 listen();
 
 /** Gives the element a new id in both worlds. Every handle gets its own id, as in Playwright, so
@@ -400,11 +407,27 @@ const handlers: Record<string, (a: Args, log: Log) => unknown> = {
     return {};
   },
 
-  // Input goes to the web process over the same connection as later commands, so it is handled
+  // Mouse input goes to the web process over the same connection as later commands, so it is handled
   // before them; one frame lets the page paint and run what the event scheduled for that frame.
   async raf() {
     await raf();
     return {};
+  },
+
+  keyCount() {
+    return { count: keyups };
+  },
+
+  // Waits until this document has seen `until` keyups (keys queued by the webview have landed), at most
+  // `timeout` ms. Keys aimed at a child frame's document cannot be seen here: then it returns at once.
+  async waitKeys(a) {
+    const end = performance.now() + (a.timeout || 1000);
+    while (keyups < a.until && performance.now() < end) {
+      const f = document.activeElement;
+      if (f && (f.tagName === 'IFRAME' || f.tagName === 'FRAME')) break;
+      await sleep(4);
+    }
+    return { count: keyups };
   },
 
   async expect(a, log) {

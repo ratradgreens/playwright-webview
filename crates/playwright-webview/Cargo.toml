@@ -22,6 +22,8 @@ embedded = [
   "dep:serde_json",
   "dep:base64",
   "dep:ureq",
+  "dep:native-tls",
+  "dep:gio",
   "dep:playwright-webview-protocol",
   "dep:playwright-webview-bridge",
 ]
@@ -67,7 +69,6 @@ serde_json = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
-ureq = { workspace = true, optional = true }
 playwright-webview-protocol = { workspace = true, optional = true }
 playwright-webview-bridge = { workspace = true, optional = true }
 wry = { workspace = true, optional = true }
@@ -77,6 +78,9 @@ webkit2gtk = { workspace = true, optional = true }
 soup3 = { workspace = true, optional = true }
 gtk = { workspace = true, optional = true }
 glib = { workspace = true, optional = true }
+# context.request's TLS (src/agent/tls_gio.rs): GIO, already loaded by WebKitGTK.
+gio = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
 gdk-sys = { workspace = true, optional = true }
 gtk-sys = { workspace = true, optional = true }
 glib-sys = { workspace = true, optional = true }
@@ -90,6 +94,18 @@ windows = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { workspace = true, optional = true }
+
+# context.request on Windows and macOS: the OS's TLS library (SChannel, Security.framework), whose ABI is
+# stable, so the agent adds no TLS stack of its own.
+[target.'cfg(any(windows, target_os = "macos", target_os = "ios"))'.dependencies]
+ureq = { workspace = true, optional = true, features = ["native-tls"] }
+native-tls = { workspace = true, optional = true }
+
+# context.request on Android and other targets: rustls (Android has no OpenSSL for apps). Linux uses GIO
+# instead (see above): distros ship different OpenSSL major versions (Fedora 45 has libssl.so.4), so a
+# binary linked to one would not start on another.
+[target.'cfg(not(any(windows, target_os = "macos", target_os = "ios", target_os = "linux")))'.dependencies]
+ureq = { workspace = true, optional = true, features = ["tls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true, optional = true }

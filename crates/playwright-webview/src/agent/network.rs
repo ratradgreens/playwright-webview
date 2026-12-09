@@ -288,12 +288,12 @@ fn fetch(core: &Arc<Core>, msg: &Incoming) -> Reply {
         }
         let mut attempt = 0;
         let res = loop {
-            let mut b = ureq::AgentBuilder::new().redirects(0);
-            if let Some(d) = deadline {
-                let left = d.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(ProtoError::timeout(timeout).with_log(log));
-                }
+            let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+            if left.is_some_and(|l| l.is_zero()) {
+                return Err(ProtoError::timeout(timeout).with_log(log));
+            }
+            let mut b = with_tls(ureq::AgentBuilder::new().redirects(0), left);
+            if let Some(left) = left {
                 b = b.timeout(left);
             }
             let mut req = b.build().request(&method, &url);
@@ -579,6 +579,28 @@ pub fn parse_http_date(s: &str) -> Option<f64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     Some((days * 86_400 + h as i64 * 3600 + mi as i64 * 60 + se as i64) as f64)
+}
+
+/// The OS's TLS connector on Windows and macOS, made once.
+#[cfg(any(windows, target_os = "macos", target_os = "ios"))]
+fn with_tls(b: ureq::AgentBuilder, _left: Option<Duration>) -> ureq::AgentBuilder {
+    static TLS: std::sync::OnceLock<Option<Arc<native_tls::TlsConnector>>> = std::sync::OnceLock::new();
+    match TLS.get_or_init(|| native_tls::TlsConnector::new().ok().map(Arc::new)) {
+        Some(tls) => b.tls_connector(tls.clone()),
+        None => b,
+    }
+}
+
+/// GIO's TLS on Linux, with the request's time left (see tls_gio.rs).
+#[cfg(target_os = "linux")]
+fn with_tls(b: ureq::AgentBuilder, left: Option<Duration>) -> ureq::AgentBuilder {
+    b.tls_connector(super::tls_gio::GioTls::new(left))
+}
+
+/// ureq's own rustls elsewhere (Android).
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios", target_os = "linux")))]
+fn with_tls(b: ureq::AgentBuilder, _left: Option<Duration>) -> ureq::AgentBuilder {
+    b
 }
 
 #[cfg(test)]

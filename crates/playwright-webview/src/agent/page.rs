@@ -626,6 +626,35 @@ fn with_modifiers(c: &Ctx, extra: u32, f: impl FnOnce(&Ctx)) {
 }
 
 /// Waits for queued input to reach the page (one animation frame in the page).
+/// One call to an in-page handler of the target frame, bounded by `ms`; None when it fails.
+fn quick(c: &Ctx, method: &'static str, args: Value, ms: u64) -> Option<Value> {
+    let body = args.to_string();
+    let deadline = Some(Instant::now() + Duration::from_millis(ms));
+    let r = if c.frame == 0 {
+        c.shared.ui.call(deadline, move |b, reply| b.call(method, &body, reply))
+    } else {
+        let key = c.frame_key().ok()?;
+        c.shared.ui.call(deadline, move |b, reply| b.frame_call(&key, method, &body, reply))
+    };
+    r.ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(|v| v.get("error").is_none())
+}
+
+/// Trusted keyups the target frame's document has seen, read before sending keys.
+fn key_count(c: &Ctx) -> Option<u64> {
+    quick(c, "keyCount", json!({}), 1000).and_then(|v| v["count"].as_u64())
+}
+
+/// Waits until the `sent` keyups after `base` reached the document. Some webviews (WebKitGTK) hold key
+/// events in the app process, one in flight at a time, while scripts go straight to the page; without
+/// this a following command could run before the last keys were typed.
+fn wait_keys(c: &Ctx, base: Option<u64>, sent: u64) {
+    if let Some(base) = base
+        && sent > 0
+    {
+        let _ = quick(c, "waitKeys", json!({ "until": base + sent, "timeout": 1000 }), 2000);
+    }
+}
+
 fn settle(c: &Ctx) {
     let deadline = Some(Instant::now() + Duration::from_millis(1000));
     let _ = c.shared.ui.call(deadline, |b, reply| b.call("raf", "{}", reply));
@@ -697,6 +726,7 @@ fn resolve_key(c: &Ctx, name: &str) -> Result<KeyDef, ProtoError> {
 
 fn press(c: &Ctx, combo: &str, delay: f64) -> Result<(), ProtoError> {
     let parts = split_combo(combo);
+    let base = key_count(c);
     let mut defs = Vec::new();
     for (i, name) in parts.iter().enumerate() {
         let d = resolve_key(c, name)?;
@@ -715,11 +745,13 @@ fn press(c: &Ctx, combo: &str, delay: f64) -> Result<(), ProtoError> {
     for d in defs[..defs.len() - 1].iter().rev() {
         key_event(c, false, d);
     }
+    wait_keys(c, base, defs.len() as u64);
     settle(c);
     Ok(())
 }
 
 fn type_text(c: &Ctx, text: &str, delay: f64) -> Result<(), ProtoError> {
+    let base = key_count(c);
     for ch in text.chars() {
         let name = match ch {
             '\n' | '\r' => "Enter".to_string(),
@@ -732,6 +764,7 @@ fn type_text(c: &Ctx, text: &str, delay: f64) -> Result<(), ProtoError> {
             std::thread::sleep(Duration::from_millis(delay as u64));
         }
     }
+    wait_keys(c, base, text.chars().count() as u64);
     settle(c);
     Ok(())
 }
@@ -1197,7 +1230,10 @@ pub fn page(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) ->
         "keyboardDown" | "keyboardUp" => {
             let v: Value = c.params()?;
             let d = resolve_key(&c, v["key"].as_str().unwrap_or(""))?;
-            key_event(&c, m == "keyboardDown", &d);
+            let up = m == "keyboardUp";
+            let base = if up { key_count(&c) } else { None };
+            key_event(&c, !up, &d);
+            wait_keys(&c, base, 1);
             settle(&c);
             ok()
         }

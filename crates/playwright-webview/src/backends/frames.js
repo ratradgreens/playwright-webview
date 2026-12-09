@@ -1,14 +1,15 @@
-// Frame agent for webviews whose API only runs scripts in the top frame (WebKitGTK). Installed in the
+// Frame agent for webviews whose API only runs scripts in the top frame (WebKitGTK, Android). Installed in the
 // bridge's isolated world of every frame at document start. Each parent gives its child frames stable
 // keys ("m" is the top frame, "m.1", "m.1.2"...), kept across the child's navigations; calls travel
 // down from the top frame with postMessage, carrying a token page scripts cannot read, and results go
-// straight to the host through the `pwwvframe` message handler.
-// Placeholders filled in by webkitgtk.rs: the token (a random string) and the boot code (the bridge
+// straight to the host through the host channel below.
+// Placeholders filled in by frames.rs: the token (a random string) and the boot code (the bridge
 // shim and in-page script, run on a frame's first call).
 (()=>{const G=globalThis;if(G.__pwwvFrame)return;
 const T=__TOKEN__,TOP=window===window.top,RUN='pwwv-run-'+T,RET='pwwv-ret-'+T;
-const H=G.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvframe;
-const up=m=>{try{H&&H.postMessage(JSON.stringify(m))}catch(e){}};
+// The host channel: WebKit's pwwvframe message handler, or the DevTools binding __pwwvFrameUp (Chromium).
+const H=()=>G.webkit&&webkit.messageHandlers&&webkit.messageHandlers.pwwvframe||typeof G.__pwwvFrameUp==='function'&&{postMessage:s=>G.__pwwvFrameUp(s)};
+const up=m=>{try{const h=H();h&&h.postMessage(JSON.stringify(m))}catch(e){}};
 const st={key:TOP?'m':null,parent:null,seq:0,kids:new Map(),keys:new WeakMap(),wait:[],iso:0};
 Object.defineProperty(G,'__pwwvFrame',{value:st});
 const post=(w,m)=>{try{w.postMessage(Object.assign({__pwwv:T},m),'*')}catch(e){}};

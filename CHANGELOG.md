@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 
 ## Unreleased
 
+### Fixed
+- WebKitGTK: `type`, `press` and `pressSequentially` could return before the last keys reached the page
+  (WebKit queues key events), so a following `inputValue` missed characters and they landed in the next
+  focused field. The agent now waits until the document has seen every keyup.
+
+### Changed
+- `context.request` no longer bundles rustls on desktop: it uses GIO's TLS on Linux (glib-networking, the
+  stack WebKitGTK already loads, so no OpenSSL version is linked) and the OS's TLS on Windows and macOS
+  (native-tls). Android keeps rustls.
+
 ### Added
 - Embedded mode (`Agent`, feature `embedded`): the app runs `playwright-webview/client` in one of its own
   webviews and relays protocol messages over its own IPC (`Agent::connect`). Nothing listens on a socket,
@@ -18,6 +28,10 @@ All notable changes are listed here. The format follows Keep a Changelog and ver
 - Child frames on WebKitGTK: `page.frames()`, `frameattached` / `framenavigated` / `framedetached`, and
   evaluate, locators, clicks, typing and element handles inside same-origin, cross-origin and nested
   iframes.
+- Android backend for embedded mode: every WebView the app passes to `Pwwv.attach` is a page of the agent
+  registered with `Agent::attach_android()`, with `newPage` through `Pwwv.setPageFactory`, routes, cookies,
+  `context.request`, child frames and dialogs. `examples/android-minimal/scenarios.mjs` runs the embedded
+  scenarios against it on an emulator or device.
 - `examples/embedded`: a tao/wry app that drives its own webviews with scenarios in
   `examples/embedded/scenarios`.
 - `playwright-webview/client`: Playwright's own client, built for browsers and webviews, with
