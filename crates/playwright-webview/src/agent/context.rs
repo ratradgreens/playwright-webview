@@ -69,21 +69,33 @@ fn new_page(core: &Arc<Core>, msg: &Incoming) -> Reply {
     let id = create().map_err(|e| ProtoError::new(format!("the app could not create a page: {e}")))?;
     let deadline = Instant::now() + Duration::from_millis(if msg.timeout_ms() > 0.0 { msg.timeout_ms() as u64 } else { 30_000 });
     // The page is announced by add_page; wait until the client has it.
-    let mut pages = core.pages.lock().unwrap();
-    loop {
-        if let Some(p) = pages.iter().find(|p| p.id == id) {
-            if p.state.lock().unwrap().announced {
-                return Ok(format!(r#"{{"page":{{"guid":"{}"}}}}"#, p.page_guid));
+    let page = {
+        let mut pages = core.pages.lock().unwrap();
+        loop {
+            match pages.iter().find(|p| p.id == id) {
+                Some(p) if p.state.lock().unwrap().announced => break p.clone(),
+                Some(_) => {}
+                None => return Err(ProtoError::new("BrowserContext.newPage: the new page was closed before it opened")),
             }
-        } else if Instant::now() >= deadline {
-            return Err(ProtoError::new("BrowserContext.newPage: the new page was closed before it opened"));
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(ProtoError::timeout(msg.timeout_ms()));
+            }
+            pages = core.pages_cv.wait_timeout(pages, deadline - now).unwrap().0;
         }
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(ProtoError::timeout(msg.timeout_ms()));
-        }
-        pages = core.pages_cv.wait_timeout(pages, deadline - now).unwrap().0;
+    };
+    // Like Playwright, answer once the first document (usually about:blank) has loaded, so a goto right
+    // after cannot be overtaken by that initial load. A webview that never loads anything is released
+    // after a short wait.
+    let settle = (Instant::now() + Duration::from_secs(5)).min(deadline);
+    let st = page.state.lock().unwrap();
+    let st = page.cv.wait_timeout_while(st, settle.saturating_duration_since(Instant::now()), |s| !(s.closed || (s.nav_seq > 0 && s.load))).unwrap().0;
+    let closed = st.closed;
+    drop(st);
+    if closed {
+        return Err(ProtoError::new("BrowserContext.newPage: the new page was closed before it opened"));
     }
+    Ok(format!(r#"{{"page":{{"guid":"{}"}}}}"#, page.page_guid))
 }
 
 /// Main-world document-start stub that defines `window[name]`. Calls post `{e:"binding"}` through the
