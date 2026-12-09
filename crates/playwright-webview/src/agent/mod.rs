@@ -44,6 +44,42 @@ pub struct PageState {
     pub dialogs: VecDeque<u64>,
     /// Announced to the connected client (its objects exist on the client side).
     pub announced: bool,
+    /// Child frames, parents before children.
+    pub frames: Vec<ChildFrame>,
+    pub frame_seq: u64,
+}
+
+/// A frame below the main frame. `n` is its page-local number (guid `frame@<page>.<n>`); `key` is
+/// the backend's name for it; `parent` is the parent's `n`, 0 for the main frame.
+#[derive(Debug, Clone, Default)]
+pub struct ChildFrame {
+    pub n: u64,
+    pub key: String,
+    pub parent: u64,
+    pub url: String,
+    pub name: String,
+    pub dcl: bool,
+    pub load: bool,
+    pub nav_seq: u64,
+    /// Like `PageState::main_ready`, for this frame.
+    pub main_ready: u64,
+}
+
+impl PageState {
+    pub fn frame(&self, n: u64) -> Option<&ChildFrame> {
+        self.frames.iter().find(|f| f.n == n)
+    }
+
+    /// Removes frame `key` (if `include_self`) and every frame below it; returns their numbers,
+    /// children first.
+    fn remove_frames_below(&mut self, key: &str, include_self: bool) -> Vec<u64> {
+        let prefix = format!("{key}.");
+        let mut gone: Vec<u64> =
+            self.frames.iter().filter(|f| f.key.starts_with(&prefix) || include_self && f.key == key).map(|f| f.n).collect();
+        self.frames.retain(|f| !gone.contains(&f.n));
+        gone.reverse();
+        gone
+    }
 }
 
 #[derive(Default)]
@@ -196,6 +232,19 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Guid of frame `n` of this page (0 is the main frame).
+    pub fn frame_guid_of(&self, n: u64) -> String {
+        if n == 0 { self.frame_guid.clone() } else { format!("frame@{}.{n}", self.id) }
+    }
+
+    fn detach_frames(&self, gone: Vec<u64>, out: &mut Vec<String>) {
+        for n in gone {
+            let guid = self.frame_guid_of(n);
+            out.push(model::event(&self.page_guid, "frameDetached", &format!(r#"{{"frame":{{"guid":"{guid}"}}}}"#)));
+            out.push(model::dispose(&guid));
+        }
+    }
+
     /// Called by backends on the UI thread.
     pub fn on_backend_event(&self, ev: BackendEvent) {
         let frame = self.frame_guid.as_str();
@@ -205,6 +254,8 @@ impl Shared {
             let mut st = self.state.lock().unwrap();
             match ev {
                 BackendEvent::Committed { url } => {
+                    let gone: Vec<u64> = st.frames.drain(..).rev().map(|f| f.n).collect();
+                    self.detach_frames(gone, &mut out);
                     st.url = url.clone();
                     st.nav_seq += 1;
                     st.last_nav_error = None;
@@ -267,6 +318,70 @@ impl Shared {
                 BackendEvent::Crashed => {
                     st.crashed = true;
                     out.push(model::event(&self.page_guid, "crash", "{}"));
+                }
+                BackendEvent::Frame { key, parent, url, name, state } => {
+                    let existing = st.frames.iter().position(|f| f.key == key);
+                    let i = match existing {
+                        Some(i) => {
+                            if state == "attached" {
+                                // A new document in this frame: its children are gone.
+                                let gone = st.remove_frames_below(&key, false);
+                                self.detach_frames(gone, &mut out);
+                                let i = st.frames.iter().position(|f| f.key == key).unwrap_or(0);
+                                let f = &mut st.frames[i];
+                                let guid = self.frame_guid_of(f.n);
+                                if f.load {
+                                    out.push(model::event(&guid, "loadstate", r#"{"remove":"load"}"#));
+                                }
+                                if f.dcl {
+                                    out.push(model::event(&guid, "loadstate", r#"{"remove":"domcontentloaded"}"#));
+                                }
+                                f.dcl = false;
+                                f.load = false;
+                                f.nav_seq += 1;
+                                f.main_ready = 0;
+                                f.url = url.clone();
+                                f.name = name.clone();
+                                out.push(model::event(
+                                    &guid,
+                                    "navigated",
+                                    &format!(r#"{{"url":{},"name":{},"newDocument":{{}}}}"#, model::js(&url), model::js(&name)),
+                                ));
+                            }
+                            Some(i)
+                        }
+                        None => {
+                            let parent_n = if parent == "m" { Some(0) } else { st.frames.iter().find(|f| f.key == parent).map(|f| f.n) };
+                            match parent_n {
+                                Some(parent_n) => {
+                                    st.frame_seq += 1;
+                                    let n = st.frame_seq;
+                                    let f = ChildFrame { n, key: key.clone(), parent: parent_n, url, name, nav_seq: 1, ..Default::default() };
+                                    out.extend(model::child_frame_objects(self, &f));
+                                    st.frames.push(f);
+                                    Some(st.frames.len() - 1)
+                                }
+                                // The parent is unknown (already detached): ignore the orphan.
+                                None => None,
+                            }
+                        }
+                    };
+                    if let Some(i) = i {
+                        let f = &mut st.frames[i];
+                        let guid = self.frame_guid_of(f.n);
+                        if (state == "dcl" || state == "load") && !f.dcl {
+                            f.dcl = true;
+                            out.push(model::event(&guid, "loadstate", r#"{"add":"domcontentloaded"}"#));
+                        }
+                        if state == "load" && !f.load {
+                            f.load = true;
+                            out.push(model::event(&guid, "loadstate", r#"{"add":"load"}"#));
+                        }
+                    }
+                }
+                BackendEvent::FrameDetached { key } => {
+                    let gone = st.remove_frames_below(&key, true);
+                    self.detach_frames(gone, &mut out);
                 }
             }
             if !out.is_empty()

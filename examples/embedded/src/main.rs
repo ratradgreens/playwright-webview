@@ -31,6 +31,7 @@ enum UserEvent {
 /// A plain HTTP server on 127.0.0.1 for what the `app://` scheme cannot show (WebKitGTK custom schemes
 /// drop request bodies and have no cookies). Returns its base URL. Paths:
 /// - `/page`: a small HTML page (a real http origin for cookies);
+/// - `/html?b=<percent-encoded html>`: that HTML; `/csp?b=...` the same with `script-src 'self'`;
 /// - `/set-cookie?a=1&b=2`: answers with one `Set-Cookie: <pair>; Path=/` per pair;
 /// - `/redirect/<code>?to=<path>`: answers `<code>` with `Location: <path>`;
 /// - `/status/<code>`: answers `<code>`;
@@ -76,7 +77,12 @@ fn start_echo_server() -> String {
                     let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
                     let mut status = "200 OK".to_string();
                     let mut extra = String::new();
-                    let (ty, payload) = if route == "/page" {
+                    let (ty, payload) = if route == "/html" || route == "/csp" {
+                        if route == "/csp" {
+                            extra.push_str("Content-Security-Policy: script-src 'self'\r\n");
+                        }
+                        ("text/html", percent_decode(query.strip_prefix("b=").unwrap_or("")))
+                    } else if route == "/page" {
                         ("text/html", "<!doctype html><title>echo page</title><p>echo</p>".to_string())
                     } else if route == "/set-cookie" {
                         for pair in query.split('&').filter(|p| !p.is_empty()) {
@@ -115,6 +121,37 @@ fn start_echo_server() -> String {
         }
     });
     base
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    Ok(v) => {
+                        out.push(v);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(b'%');
+                        i += 1;
+                    }
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn serve(scenario: String, echo: String) -> impl Fn(wry::WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {

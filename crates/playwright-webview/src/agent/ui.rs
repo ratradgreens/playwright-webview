@@ -84,6 +84,19 @@ pub enum BackendEvent {
     },
     Closed,
     Crashed,
+    /// A child frame has a new document (`state` "attached"), or its document reached
+    /// "dcl" / "load". `key` is stable for the frame's life; `parent` is "m" for the main frame.
+    Frame {
+        key: String,
+        parent: String,
+        url: String,
+        name: String,
+        state: String,
+    },
+    /// A child frame's element left its parent document.
+    FrameDetached {
+        key: String,
+    },
 }
 
 /// What every platform backend provides. All methods run on the UI thread.
@@ -121,6 +134,22 @@ pub trait Backend {
     fn close(&self);
     /// Shows this webview above the app's other webviews, when the app arranges them.
     fn bring_to_front(&self) {}
+    /// Calls a handler of the in-page script in a child frame (key from [`BackendEvent::Frame`]).
+    fn frame_call(&self, frame: &str, method: &str, args_json: &str, reply: Reply<String>) {
+        let _ = (frame, method, args_json);
+        reply(Err(NO_FRAMES.into()))
+    }
+    /// Runs an async function body in a child frame's main world; the body reads `__pwwvArgs`.
+    fn frame_eval(&self, frame: &str, body: String, args_json: String, reply: Reply<String>) {
+        let _ = (frame, body, args_json);
+        reply(Err(NO_FRAMES.into()))
+    }
+    /// Position of child frame `child`'s content box in the viewport of its parent frame `parent`, as
+    /// JSON `{"x":..,"y":..}`, or `null` when its element is not in the document.
+    fn frame_origin(&self, parent: &str, child: &str, reply: Reply<String>) {
+        let _ = (parent, child);
+        reply(Err(NO_FRAMES.into()))
+    }
     /// Cookies of the webview's store that a request to any of `urls` would send; every cookie when
     /// `urls` is empty. All pages of an app share one store.
     fn cookies(&self, urls: Vec<String>, reply: Reply<Vec<NetCookie>>) {
@@ -143,6 +172,7 @@ pub trait Backend {
     }
 }
 
+const NO_FRAMES: &str = "child frames are not available for this webview yet";
 const NO_COOKIES: &str = "cookies are not available for this webview yet";
 
 thread_local! {

@@ -106,6 +106,40 @@ pub fn page_of(guid: &str) -> Option<u64> {
     rest[..end].parse().ok()
 }
 
+/// The frame number in a guid: `frame@3.2` and `element-handle@3.2:17` -> 2; 0 for the main frame.
+pub fn frame_of(guid: &str) -> u64 {
+    let rest = guid.split_once('@').map(|(_, r)| r).unwrap_or("");
+    let head = rest.split(':').next().unwrap_or("");
+    head.split_once('.').and_then(|(_, n)| n.parse().ok()).unwrap_or(0)
+}
+
+/// Creation of a child frame and its `frameAttached` event.
+pub fn child_frame_objects(p: &Shared, f: &super::ChildFrame) -> Vec<String> {
+    let guid = p.frame_guid_of(f.n);
+    let mut states = Vec::new();
+    if f.dcl {
+        states.push("\"domcontentloaded\"");
+    }
+    if f.load {
+        states.push("\"load\"");
+    }
+    vec![
+        create(
+            &p.page_guid,
+            "Frame",
+            &guid,
+            &format!(
+                r#"{{"url":{},"name":{},"parentFrame":{{"guid":"{}"}},"loadStates":[{}]}}"#,
+                js(&f.url),
+                js(&f.name),
+                p.frame_guid_of(f.parent),
+                states.join(",")
+            ),
+        ),
+        event(&p.page_guid, "frameAttached", &format!(r#"{{"frame":{{"guid":"{guid}"}}}}"#)),
+    ]
+}
+
 /// The per-page part of a handle guid (`element-handle@3:17` -> `17`).
 pub fn local_id(guid: &str) -> &str {
     let rest = guid.rsplit('@').next().unwrap_or("0");
@@ -176,6 +210,9 @@ pub fn page_objects(_core: &Core, p: &Shared, st: &PageState) -> Vec<String> {
         ),
         event(CONTEXT, "page", &format!(r#"{{"page":{{"guid":"{}"}}}}"#, p.page_guid)),
     ]
+    .into_iter()
+    .chain(st.frames.iter().flat_map(|f| child_frame_objects(p, f)))
+    .collect()
 }
 
 /// Messages announcing a JavaScript dialog.

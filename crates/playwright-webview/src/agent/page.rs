@@ -24,11 +24,33 @@ struct Ctx<'a> {
     msg: &'a Incoming,
     deadline: Option<Instant>,
     timeout_ms: f64,
+    /// The frame the command is for: 0 for the main frame, else a child frame's number.
+    frame: u64,
 }
 
 impl<'a> Ctx<'a> {
     fn new(shared: &'a Arc<Shared>, conn: &'a ConnHandle, msg: &'a Incoming) -> Ctx<'a> {
-        Ctx { shared, conn, msg, deadline: msg.deadline(), timeout_ms: msg.timeout_ms() }
+        Ctx { shared, conn, msg, deadline: msg.deadline(), timeout_ms: msg.timeout_ms(), frame: model::frame_of(&msg.guid) }
+    }
+
+    /// The backend's key of this command's child frame; an error when it was detached.
+    fn frame_key(&self) -> Result<String, ProtoError> {
+        self.shared.state.lock().unwrap().frame(self.frame).map(|f| f.key.clone()).ok_or_else(|| ProtoError::new("Frame was detached"))
+    }
+
+    fn frame_guid(&self) -> String {
+        self.shared.frame_guid_of(self.frame)
+    }
+
+    /// Guid of a handle in this command's frame: `element-handle@<page>:<id>` or `...@<page>.<frame>:<id>`.
+    fn handle_guid(&self, kind: &str, id: impl std::fmt::Display) -> String {
+        if self.frame == 0 { format!("{kind}@{}:{id}", self.shared.id) } else { format!("{kind}@{}.{}:{id}", self.shared.id, self.frame) }
+    }
+
+    /// Waits until this command's frame has a parsed document (or is gone).
+    fn wait_document(&self) -> Result<(), ProtoError> {
+        let n = self.frame;
+        self.wait_until(move |st| st.closed || if n == 0 { st.dcl } else { st.frame(n).is_none_or(|f| f.dcl) })
     }
 
     fn params<T: DeserializeOwned>(&self) -> Result<T, ProtoError> {
@@ -63,7 +85,13 @@ impl<'a> Ctx<'a> {
             args["timeout"] = json!(self.remaining());
             let body = args.to_string();
             let grace = self.deadline.map(|d| d + Duration::from_millis(2000));
-            match self.shared.ui.call(grace, move |b, reply| b.call(method, &body, reply)) {
+            let r = if self.frame == 0 {
+                self.shared.ui.call(grace, move |b, reply| b.call(method, &body, reply))
+            } else {
+                let key = self.frame_key()?;
+                self.shared.ui.call(grace, move |b, reply| b.frame_call(&key, method, &body, reply))
+            };
+            match r {
                 Ok(s) => {
                     let v: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
                     if let Some(err) = v.get("error") {
@@ -74,11 +102,38 @@ impl<'a> Ctx<'a> {
                 Err(CallError::Timeout) => return Err(self.timeout_error()),
                 Err(CallError::Gone) => return Err(ProtoError::closed()),
                 Err(CallError::Failed(e)) if is_navigation(&e) => {
-                    self.wait_until(|st| st.dcl || st.closed)?;
+                    // A child frame's next document says hello shortly after; give it a moment.
+                    if self.frame != 0 {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    self.wait_document()?;
                 }
                 Err(CallError::Failed(e)) => return Err(ProtoError::new(e)),
             }
         }
+    }
+
+    /// Offset of this command's frame viewport within the page viewport.
+    fn frame_offset(&self) -> Result<(f64, f64), ProtoError> {
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut n = self.frame;
+        while n != 0 {
+            let (key, parent_n, parent_key) = {
+                let st = self.shared.state.lock().unwrap();
+                let f = st.frame(n).ok_or_else(|| ProtoError::new("Frame was detached"))?;
+                let pk = if f.parent == 0 { "m".to_string() } else { st.frame(f.parent).map(|p| p.key.clone()).ok_or_else(|| ProtoError::new("Frame was detached"))? };
+                (f.key.clone(), f.parent, pk)
+            };
+            let r = main_result(self, self.shared.ui.call(self.deadline, move |b, reply| b.frame_origin(&parent_key, &key, reply)))?;
+            let v: Value = serde_json::from_str(&r).unwrap_or(Value::Null);
+            let (Some(dx), Some(dy)) = (v["x"].as_f64(), v["y"].as_f64()) else {
+                return Err(ProtoError::new("Frame was detached: its element is no longer in the document"));
+            };
+            x += dx;
+            y += dy;
+            n = parent_n;
+        }
+        Ok((x, y))
     }
 
     fn page_error(&self, err: &Value, log: Option<&Value>) -> ProtoError {
@@ -141,6 +196,10 @@ fn value_reply(v: &Value) -> Reply {
 pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -> Reply {
     let c = Ctx::new(shared, conn, msg);
     match m {
+        "goto" if c.frame != 0 => {
+            let p: p::FrameGotoParams = c.params()?;
+            child_goto(&c, &p.url, p.wait_until.as_deref())
+        }
         "goto" => {
             let p: p::FrameGotoParams = c.params()?;
             let url = p.url.clone();
@@ -307,7 +366,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
                 return Err(ProtoError::new(format!("Failed to find element matching selector \"{selector}\"")));
             }
             let n = ids.len() as u64;
-            let mut handles: Vec<Value> = ids.iter().map(|id| json!({ "guid": format!("element-handle@{}:{id}", c.shared.id) })).collect();
+            let mut handles: Vec<Value> = ids.iter().map(|id| json!({ "guid": c.handle_guid("element-handle", id) })).collect();
             let mut arg_value = v.get("arg").and_then(|a| a.get("value")).cloned().unwrap_or(json!({"v":"undefined"}));
             handles.extend(v.get("arg").and_then(|a| a.get("handles")).and_then(Value::as_array).into_iter().flatten().cloned());
             shift_handle_indexes_by(&mut arg_value, n);
@@ -343,8 +402,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
                 .flatten()
                 .filter_map(Value::as_u64)
                 .map(|id| {
-                    let guid = format!("element-handle@{}:{id}", c.shared.id);
-                    c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+                    let guid = c.handle_guid("element-handle", id);
+                    c.send(model::create(&c.frame_guid(), "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
                     guid
                 })
                 .collect();
@@ -368,9 +427,9 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             }
             let r = c.page("waitForSelector", t)?;
             if let Some(h) = r.get("handle").and_then(Value::as_u64) {
-                let guid = format!("element-handle@{}:{h}", c.shared.id);
+                let guid = c.handle_guid("element-handle", h);
                 let preview = r.get("preview").and_then(Value::as_str).unwrap_or("JSHandle@node");
-                c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+                c.send(model::create(&c.frame_guid(), "ElementHandle", &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
                 return Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#));
             }
             ok()
@@ -406,7 +465,7 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             let v: Value = c.params()?;
             c.page("setContent", json!({ "html": v["html"] }))?;
             // document.open() erased the main-world hand-off listener as well.
-            c.shared.state.lock().unwrap().main_ready = 0;
+            set_main_ready(&c, 0);
             ok()
         }
         "expect" => expect(&c),
@@ -427,8 +486,8 @@ pub fn frame(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &str) -
             ensure_main(&c)?;
             let r = c.page("lastElement", json!({}))?;
             let h = r.get("handle").and_then(Value::as_u64).unwrap_or(0);
-            let guid = format!("element-handle@{}:{h}", c.shared.id);
-            c.send(model::create(&c.shared.frame_guid, "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
+            let guid = c.handle_guid("element-handle", h);
+            c.send(model::create(&c.frame_guid(), "ElementHandle", &guid, r#"{"preview":"JSHandle@node"}"#));
             Ok(format!(r#"{{"element":{{"guid":"{guid}"}}}}"#))
         }
         _ => Err(ProtoError::unsupported("Frame", m)),
@@ -451,6 +510,24 @@ fn navigate(c: &Ctx, wait_until: Option<&str>, what: &str, go: impl FnOnce(&dyn 
     }
     if wait == "networkidle" {
         std::thread::sleep(Duration::from_millis(500));
+    }
+    ok()
+}
+
+/// `frame.goto` in a child frame: sets its location and waits for the frame's next document.
+fn child_goto(c: &Ctx, url: &str, wait_until: Option<&str>) -> Reply {
+    let n = c.frame;
+    let before = c.shared.state.lock().unwrap().frame(n).map(|f| f.nav_seq).ok_or_else(|| ProtoError::new("Frame was detached"))?;
+    eval_main_args(c, "location.href=JSON.parse(__pwwvArgs);return null;".into(), Value::String(url.to_string()).to_string())?;
+    let log = vec![format!("navigating frame to \"{url}\"")];
+    c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.nav_seq > before)).map_err(|e| e.with_log(log.clone()))?;
+    match wait_until.unwrap_or("load") {
+        "commit" => {}
+        "domcontentloaded" => c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.dcl)).map_err(|e| e.with_log(log.clone()))?,
+        _ => c.wait_until(move |st| st.closed || st.frame(n).is_none_or(|f| f.load)).map_err(|e| e.with_log(log.clone()))?,
+    }
+    if c.shared.state.lock().unwrap().frame(n).is_none() {
+        return Err(ProtoError::new("Frame was detached during navigation").with_log(log));
     }
     ok()
 }
@@ -501,7 +578,8 @@ fn action_point(c: &Ctx, mut t: Value, position: Option<(f64, f64)>, force: bool
         t["position"] = json!({ "x": x, "y": y });
     }
     let r = c.page("actionPoint", t)?;
-    Ok((r["x"].as_f64().unwrap_or(0.0), r["y"].as_f64().unwrap_or(0.0)))
+    let (ox, oy) = if c.frame == 0 { (0.0, 0.0) } else { c.frame_offset()? };
+    Ok((r["x"].as_f64().unwrap_or(0.0) + ox, r["y"].as_f64().unwrap_or(0.0) + oy))
 }
 
 fn click(c: &Ctx, t: Value, o: ClickOpts) -> Reply {
@@ -543,7 +621,14 @@ fn with_modifiers(c: &Ctx, extra: u32, f: impl FnOnce(&Ctx)) {
 
 /// Waits for queued input to reach the page (one animation frame in the page).
 fn settle(c: &Ctx) {
-    let _ = c.shared.ui.call(Some(Instant::now() + Duration::from_millis(1000)), |b, reply| b.call("raf", "{}", reply));
+    let deadline = Some(Instant::now() + Duration::from_millis(1000));
+    let _ = c.shared.ui.call(deadline, |b, reply| b.call("raf", "{}", reply));
+    // Input reaches a child frame's document on its own schedule: wait for a frame there too.
+    if c.frame != 0
+        && let Ok(key) = c.frame_key()
+    {
+        let _ = c.shared.ui.call(deadline, move |b, reply| b.frame_call(&key, "raf", "{}", reply));
+    }
 }
 
 fn mouse_move(c: &Ctx, x: f64, y: f64, steps: u32) {
@@ -820,7 +905,7 @@ fn evaluate(
     let args = json!({ "v": value, "i": ids, "t": this, "b": by_value }).to_string();
     let mut s = eval_main_args(c, body.clone(), args.clone())?;
     if s == "\u{1}pwwv:nomain" {
-        c.shared.state.lock().unwrap().main_ready = 0;
+        set_main_ready(c, 0);
         ensure_main(c)?;
         s = eval_main_args(c, body, args)?;
     }
@@ -853,22 +938,42 @@ fn looks_like_function(e: &str) -> bool {
 fn ensure_main(c: &Ctx) -> Result<(), ProtoError> {
     let seq = {
         let st = c.shared.state.lock().unwrap();
-        if st.main_ready == st.nav_seq + 1 {
+        let (ready, seq) = if c.frame == 0 {
+            (st.main_ready, st.nav_seq)
+        } else {
+            let f = st.frame(c.frame).ok_or_else(|| ProtoError::new("Frame was detached"))?;
+            (f.main_ready, f.nav_seq)
+        };
+        if ready == seq + 1 {
             return Ok(());
         }
-        st.nav_seq
+        seq
     };
     eval_main(c, format!("if(!globalThis.__pwwvMain){{{MAIN_WORLD}\n}}globalThis.__pwwvMain.listen();return null;"))?;
-    c.shared.state.lock().unwrap().main_ready = seq + 1;
+    set_main_ready(c, seq + 1);
     Ok(())
 }
 
+/// Records whether the main-world helper is installed in the command's frame (see `ensure_main`).
+fn set_main_ready(c: &Ctx, v: u64) {
+    let mut st = c.shared.state.lock().unwrap();
+    if c.frame == 0 {
+        st.main_ready = v;
+    } else if let Some(f) = st.frames.iter_mut().find(|f| f.n == c.frame) {
+        f.main_ready = v;
+    }
+}
+
 fn eval_main(c: &Ctx, body: String) -> Result<String, ProtoError> {
-    main_result(c, c.shared.ui.call(c.deadline.map(|d| d + Duration::from_millis(2000)), move |b, reply| b.eval_main(body, reply)))
+    eval_main_args(c, body, "null".into())
 }
 
 fn eval_main_args(c: &Ctx, body: String, args: String) -> Result<String, ProtoError> {
     let grace = c.deadline.map(|d| d + Duration::from_millis(2000));
+    if c.frame != 0 {
+        let key = c.frame_key()?;
+        return main_result(c, c.shared.ui.call(grace, move |b, reply| b.frame_eval(&key, body, args, reply)));
+    }
     main_result(c, c.shared.ui.call(grace, move |b, reply| b.eval_main_args(body, args, reply)))
 }
 
@@ -896,11 +1001,11 @@ fn create_handle(c: &Ctx, r: &Value) -> String {
     let is_el = r.get("element").and_then(Value::as_bool).unwrap_or(false);
     let (ty, guid) = if is_el {
         let eid = r.get("eid").map(|h| h.to_string()).unwrap_or(id.clone());
-        ("ElementHandle", format!("element-handle@{}:{eid}", c.shared.id))
+        ("ElementHandle", c.handle_guid("element-handle", eid))
     } else {
-        ("JSHandle", format!("handle@{}:{id}", c.shared.id))
+        ("JSHandle", c.handle_guid("handle", id))
     };
-    c.send(model::create(&c.shared.frame_guid, ty, &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
+    c.send(model::create(&c.frame_guid(), ty, &guid, &format!(r#"{{"preview":{}}}"#, model::js(preview))));
     guid
 }
 
@@ -945,9 +1050,10 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
         "getPropertyList" => Ok(r#"{"properties":[]}"#.into()),
         "screenshot" if is_el => {
             let r = c.page("boundingBox", handle_target(&guid))?;
+            let (ox, oy) = if c.frame == 0 { (0.0, 0.0) } else { c.frame_offset()? };
             let clip = [
-                r["x"].as_f64().unwrap_or(0.0),
-                r["y"].as_f64().unwrap_or(0.0),
+                r["x"].as_f64().unwrap_or(0.0) + ox,
+                r["y"].as_f64().unwrap_or(0.0) + oy,
                 r["width"].as_f64().unwrap_or(0.0),
                 r["height"].as_f64().unwrap_or(0.0),
             ];
@@ -958,7 +1064,9 @@ pub fn js_handle(shared: &Arc<Shared>, conn: &ConnHandle, msg: &Incoming, m: &st
             if r.get("x").is_none() {
                 return ok();
             }
-            Ok(json!({ "value": { "x": r["x"], "y": r["y"], "width": r["width"], "height": r["height"] } }).to_string())
+            let (ox, oy) = if c.frame == 0 { (0.0, 0.0) } else { c.frame_offset()? };
+            let (x, y) = (r["x"].as_f64().unwrap_or(0.0) + ox, r["y"].as_f64().unwrap_or(0.0) + oy);
+            Ok(json!({ "value": { "x": x, "y": y, "width": r["width"], "height": r["height"] } }).to_string())
         }
         "click" | "dblclick" | "hover" | "tap" if is_el => {
             let v: Value = c.params()?;
