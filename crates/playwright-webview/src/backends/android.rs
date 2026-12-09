@@ -456,11 +456,33 @@ fn open(o: Open) -> Result<Rc<Android>, String> {
         })
         .map_err(|e| e.to_string())?;
     let b = slot.into_inner().ok_or("backend not installed")?;
+    catch_up_load(&b);
     if serve {
         listen(&core);
     }
     attached(&tag, Ok(id));
     Ok(b)
+}
+
+/// The document can finish loading between `probe` (which read its ready state) and `Page.enable`: its
+/// `domContentEventFired` and `loadEventFired` then never come, and `waitForLoadState` would wait forever.
+/// Reads the ready state again once events flow; the reply comes after any event `Page.enable` let through,
+/// and the agent ignores a load state it already has.
+fn catch_up_load(b: &Rc<Android>) {
+    let weak = Rc::downgrade(b);
+    let params = json!({ "expression": "document.readyState", "returnByValue": true });
+    b.bridge.cdp("Runtime.evaluate", &params.to_string(), move |r| {
+        let (Some(b), Ok(v)) = (weak.upgrade(), r) else { return };
+        match v["result"]["value"].as_str() {
+            Some("interactive") => b.shared.on_backend_event(BackendEvent::DomContentLoaded),
+            Some("complete") => {
+                b.loading.set(false);
+                b.refresh_viewport();
+                b.shared.on_backend_event(BackendEvent::Load);
+            }
+            _ => {}
+        }
+    });
 }
 
 #[cfg(feature = "automation")]
